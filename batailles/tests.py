@@ -688,3 +688,56 @@ class StatistiquesTests(AccueilTests):
         self.assertEqual([g["nom"] for g in donnees["guerres"]], ["Première", "Deuxième"])
         self.assertEqual(r.context["guerre"], str(self.g2.pk))
         self.assertEqual(self.client.get(reverse("statistiques"), {"guerre": "999"}).context["guerre"], "")
+
+
+class CacheWikimediaTests(TestCase):
+    """Cache permanent : une information obtenue une fois n'est plus redemandée à l'API."""
+
+    def setUp(self):
+        import tempfile
+        from pathlib import Path
+        self.dossier = Path(tempfile.mkdtemp())
+        from django.test import override_settings
+        self.reglage = override_settings(WIKIMEDIA_CACHE=self.dossier / "cache.sqlite3")
+        self.reglage.enable()
+
+    def tearDown(self):
+        import shutil
+        self.reglage.disable()
+        shutil.rmtree(self.dossier)
+
+    def test_entites_une_seule_requete(self):
+        from unittest import mock
+        from . import wikimedia as w
+        reponse = {"entities": {"Q1": {"id": "Q1", "labels": {"fr": {"value": "Un"}}},
+                                "Q2": {"id": "Q2", "missing": ""}}}
+        with mock.patch.object(w, "_get", return_value=reponse) as api:
+            self.assertEqual(w.libelle(w.entites(["Q1", "Q2"])["Q1"]), "Un")
+            self.assertIn("missing", w.entites(["Q2"], props="labels")["Q2"])  # l'absence aussi est gardée
+            w.entites(["Q1"])
+        self.assertEqual(api.call_count, 1)
+
+    def test_titres_et_resumes_negatifs_gardes(self):
+        from unittest import mock
+        from . import wikimedia as w
+        titres = {"query": {"pages": [{"title": "A", "pageprops": {"wikibase_item": "Q9"}}, {"title": "B"}]}}
+        with mock.patch.object(w, "_get", return_value=titres) as api:
+            self.assertEqual(w.titres_vers_qids(["A", "B"]), {"A": "Q9"})
+            self.assertEqual(w.titres_vers_qids(["A", "B"]), {"A": "Q9"})
+        self.assertEqual(api.call_count, 1)
+        extraits = {"query": {"pages": [{"title": "A", "extract": "Premier.\nSecond."}, {"title": "B", "extract": ""}]}}
+        with mock.patch.object(w, "_get", return_value=extraits) as api:
+            self.assertEqual(w.resumes(["A", "B"]), {"A": "Premier."})
+            self.assertEqual(w.resumes(["A", "B"]), {"A": "Premier."})
+        self.assertEqual(api.call_count, 1)
+
+    def test_sans_cache_en_lecture(self):
+        import os
+        from unittest import mock
+        from . import wikimedia as w
+        reponse = {"entities": {"Q1": {"id": "Q1"}}}
+        with mock.patch.object(w, "_get", return_value=reponse) as api:
+            w.entites(["Q1"])
+            with mock.patch.dict(os.environ, {"WIKIMEDIA_SANS_CACHE": "1"}):
+                w.entites(["Q1"])
+        self.assertEqual(api.call_count, 2)

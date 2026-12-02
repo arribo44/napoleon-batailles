@@ -168,6 +168,10 @@ MAILERS = {
 
 # User-Agent exigé par la politique des API Wikimedia
 WIKIMEDIA_USER_AGENT = "NapoleonDB/0.1 (projet pédagogique Django)"
+# Cache permanent des réponses Wikipédia / Wikidata (batailles/cache_wikimedia.py), hors de git.
+# Désactivé pendant les tests (réponses simulées) ; WIKIMEDIA_SANS_CACHE=1 pour l'ignorer en lecture.
+import sys as _sys
+WIKIMEDIA_CACHE = None if "test" in _sys.argv[1:2] else BASE_DIR / "cache_wikimedia.sqlite3"
 
 # Les tuiles OpenStreetMap exigent un en-tête Referer (sinon 403 « Access blocked »).
 # Le défaut de Django ("same-origin") n'en envoie pas aux sites externes.

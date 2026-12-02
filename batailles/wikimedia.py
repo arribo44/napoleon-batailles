@@ -4,6 +4,7 @@
   les modèles ({{Napoléon Ier}}, {{souverain2|…}}, {{date|…}}) y sont déjà résolus.
 - Les liens de l'infobox sont convertis en identifiants Wikidata (pageprops).
 - Les fiches des personnes (dates, grades, image Commons…) viennent de Wikidata.
+- Toute réponse est gardée dans le cache permanent (cache_wikimedia.py) : elle n'est plus redemandée.
 """
 
 import datetime
@@ -14,6 +15,8 @@ from urllib.parse import quote, unquote
 import requests
 from bs4 import BeautifulSoup
 from django.conf import settings
+
+from . import cache_wikimedia as cache
 
 WIKIPEDIA_API = "https://fr.wikipedia.org/w/api.php"
 WIKIDATA_API = "https://www.wikidata.org/w/api.php"
@@ -65,6 +68,16 @@ def page_rendue(titre, avec_proprietes=False):
 
     avec_proprietes : ajoute les propriétés de la page (dont « disambiguation » pour une page d'homonymie).
     """
+    p = cache.lire_un("pages", titre)
+    if p is None:
+        p = _page_rendue_api(titre)
+        cache.ecrire("pages", {titre: p, p["titre"]: p})
+    if avec_proprietes:
+        return p["titre"], p["qid"], p["html"], p["props"]
+    return p["titre"], p["qid"], p["html"]
+
+
+def _page_rendue_api(titre):
     data = _get(
         WIKIPEDIA_API,
         {
@@ -80,9 +93,7 @@ def page_rendue(titre, avec_proprietes=False):
         raise ValueError(f"{titre} : {data['error'].get('info')}")
     p = data["parse"]
     props = p.get("properties", {})
-    if avec_proprietes:
-        return p["title"], props.get("wikibase_item"), p["text"], props
-    return p["title"], props.get("wikibase_item"), p["text"]
+    return {"titre": p["title"], "qid": props.get("wikibase_item"), "html": p["text"], "props": props}
 
 
 RESUME_MAX = 600  # caractères ; au-delà, coupé à la dernière fin de phrase
@@ -104,8 +115,10 @@ def resumes(titres):
 
     Les clés sont les titres demandés (redirections suivies). Un article sans introduction n'a pas de clé.
     """
-    resultat = {}
-    for lot in chunks(dict.fromkeys(titres), 20):
+    titres = list(dict.fromkeys(titres))
+    connus = cache.lire("resumes", titres)          # "" : article sans introduction
+    nouveaux = {}
+    for lot in chunks([t for t in titres if t not in connus], 20):
         data = _get(WIKIPEDIA_API, {
             "action": "query", "prop": "extracts", "exintro": 1, "explaintext": 1, "redirects": 1,
             "exlimit": 20, "titles": "|".join(lot), "format": "json", "formatversion": 2,
@@ -115,9 +128,9 @@ def resumes(titres):
         textes = {p["title"]: _premier_paragraphe(p.get("extract")) for p in q.get("pages", [])}
         for t in lot:
             cible = vers.get(vers.get(t, t), vers.get(t, t))
-            if textes.get(cible):
-                resultat[t] = textes[cible]
-    return resultat
+            nouveaux[t] = textes.get(cible) or ""
+    cache.ecrire("resumes", nouveaux)
+    return {t: r for t, r in {**connus, **nouveaux}.items() if r}
 
 
 def est_homonymie(html, proprietes=None):
@@ -153,8 +166,10 @@ def choisir_homonyme(html, debut=1792, fin=1815):
 
 def titres_vers_qids(titres):
     """{titre wikipédia (tel que lié) -> QID}, en suivant les redirections."""
-    resultat = {}
-    for lot in chunks(set(titres), 50):
+    titres = set(titres)
+    connus = cache.lire("titres", titres)           # None : page sans élément Wikidata (ou absente)
+    resultat = {t: q for t, q in connus.items() if q}
+    for lot in chunks(titres - set(connus), 50):
         data = _get(
             WIKIPEDIA_API,
             {
@@ -175,12 +190,15 @@ def titres_vers_qids(titres):
         par_titre = {
             p["title"]: p.get("pageprops", {}).get("wikibase_item") for p in q.get("pages", [])
         }
+        nouveaux = {}
         for t in lot:
-            cible = t
-            while cible in alias:
+            cible, vus = t, set()
+            while cible in alias and cible not in vus:
+                vus.add(cible)
                 cible = alias[cible]
-            if par_titre.get(cible):
-                resultat[t] = par_titre[cible]
+            nouveaux[t] = par_titre.get(cible)
+        cache.ecrire("titres", nouveaux)
+        resultat.update({t: q for t, q in nouveaux.items() if q})
     return resultat
 
 
@@ -283,22 +301,32 @@ def parser_infobox(html):
 # --------------------------------------------------------------------------- Wikidata
 
 
-def entites(qids, props="claims|labels|descriptions|sitelinks"):
-    """{QID: entité} via wbgetentities (par lots de 50)."""
-    resultat = {}
-    for lot in chunks(set(qids), 50):
+PROPS_ENTITE = "claims|labels|descriptions|sitelinks"
+
+
+def entites(qids, props=PROPS_ENTITE):
+    """{QID: entité} via wbgetentities (par lots de 50), à travers le cache permanent.
+
+    L'entité est toujours demandée en entier (PROPS_ENTITE) pour servir à toutes les commandes : `props`
+    n'est gardé que pour la compatibilité des appels ; l'entité renvoyée peut contenir plus que demandé.
+    """
+    qids = {q for q in qids if q}
+    resultat = cache.lire("entites", qids)
+    for lot in chunks(qids - set(resultat), 50):
         data = _get(
             WIKIDATA_API,
             {
                 "action": "wbgetentities",
                 "ids": "|".join(lot),
-                "props": props,
+                "props": PROPS_ENTITE,
                 "languages": "fr|mul|en",
                 "sitefilter": "frwiki",
                 "format": "json",
             },
         )
-        resultat.update(data.get("entities", {}))
+        recus = data.get("entities", {})
+        cache.ecrire("entites", recus)
+        resultat.update(recus)
     return resultat
 
 
@@ -399,12 +427,18 @@ def titre_frwiki(ent):
     return ent.get("sitelinks", {}).get("frwiki", {}).get("title", "")
 
 
+def sparql(requete):
+    """Réponse JSON d'une requête SPARQL Wikidata, à travers le cache permanent."""
+    data = cache.lire_un("requetes", requete)
+    if data is None:
+        data = _get(WIKIDATA_SPARQL, {"query": requete, "format": "json"},
+                    headers={"Accept": "application/sparql-results+json"})
+        cache.ecrire("requetes", {requete: data})
+    return data
+
+
 def participants_wikidata(qid_bataille):
     """QIDs des humains dont la propriété P607 (conflit) pointe vers la bataille."""
     requete = f"SELECT DISTINCT ?p WHERE {{ ?p wdt:P607 wd:{qid_bataille} ; wdt:P31 wd:Q5 . }}"
-    data = _get(
-        WIKIDATA_SPARQL,
-        {"query": requete, "format": "json"},
-        headers={"Accept": "application/sparql-results+json"},
-    )
+    data = sparql(requete)
     return [b["p"]["value"].rsplit("/", 1)[-1] for b in data["results"]["bindings"]]

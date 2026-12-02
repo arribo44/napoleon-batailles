@@ -125,8 +125,7 @@ def importer_traites_guerre(guerre, journal=print):
     qids = {q: [f"Lien de l'article « {a} »" for a in cites_par[t]] for t, q in qid_de.items()}
     if guerre.wikidata_id:
         requete = f"SELECT DISTINCT ?t WHERE {{ ?t wdt:P361 wd:{guerre.wikidata_id} . }}"
-        data = w._get(w.WIKIDATA_SPARQL, {"query": requete, "format": "json"},
-                      headers={"Accept": "application/sparql-results+json"})
+        data = w.sparql(requete)
         for b in data["results"]["bindings"]:
             q = b["t"]["value"].rsplit("/", 1)[-1]
             qids.setdefault(q, []).append("Wikidata : fait partie de (P361) la guerre")
