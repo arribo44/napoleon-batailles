@@ -13,6 +13,8 @@ Liens :
   (« sœur cadette », « mère »). Les alliances (lien « alliance ») sont déduites : frères et sœurs du conjoint,
   conjoints des frères et sœurs (beau-frère, belle-sœur), parents du conjoint (beau-père, belle-mère).
 - MARIAGE : Relation « conjoint », LienPersonne « conjoint » et événements « Mariage avec … » (date).
+  `nature` : « mariage », ou « liaison » pour un compagnon / une compagne (Wikidata P451) : une liaison
+  n'est pas un mariage, et ne sert pas à déduire les alliances.
 - PRO (A est <libellé> de B : « dame de compagnie », « aide de camp ») : LienPersonne professionnels.
 - PARTICIPE (personne → bataille, camp, rôle) : Participation.
 - SOUS_ORDRES (subordonné → chef, bataille, date) : déduit de l'infobox. Dans chaque bataille,
@@ -41,13 +43,15 @@ SCHEMA = [
     "deces STRING, militaire INT64, categorie STRING, image STRING, sexe STRING, PRIMARY KEY(id))",
     "CREATE NODE TABLE Bataille(id STRING, nom STRING, date STRING, pk INT64, PRIMARY KEY(id))",
     "CREATE REL TABLE FAMILLE(FROM Personne TO Personne, lien STRING, libelle STRING, source STRING, extrait STRING)",
-    "CREATE REL TABLE MARIAGE(FROM Personne TO Personne, date STRING, source STRING)",
+    "CREATE REL TABLE MARIAGE(FROM Personne TO Personne, date STRING, source STRING, nature STRING)",
     "CREATE REL TABLE PRO(FROM Personne TO Personne, libelle STRING, source STRING, extrait STRING)",
     "CREATE REL TABLE PARTICIPE(FROM Personne TO Bataille, camp INT64, role STRING)",
     "CREATE REL TABLE SOUS_ORDRES(FROM Personne TO Personne, bataille STRING, date STRING)",
 ]
 
 RE_MARIAGE = re.compile(r"^Mariage avec (.+)$")
+# Libellés d'un lien « conjoint » qui désignent une liaison (Wikidata P451), pas un mariage
+LIBELLES_LIAISON = {"compagnon", "compagne", "compagnon / compagne"}
 
 
 # --- Construction --------------------------------------------------------------------------
@@ -124,6 +128,7 @@ def construire_graphe(chemin=CHEMIN_DEFAUT, journal=print):
     famille = {}   # frozenset(a, b) -> (de, vers, lien, libelle, source, extrait) : un seul lien par paire
     mariages = {}  # (id1, id2) trié -> date
     sources_mariage = {}
+    liaisons = {}  # (id1, id2) trié -> source : compagnon / compagne, sans mariage
     pros = {}      # (de, vers, libelle) -> (source, extrait)
 
     def ajouter_famille(de, vers, lien, libelle, source="wikidata", extrait=""):
@@ -159,7 +164,9 @@ def construire_graphe(chemin=CHEMIN_DEFAUT, journal=print):
         if not personnes[l.de_id]["sexe"]:
             personnes[l.de_id]["sexe"] = "F" if l.libelle in ROLES_FEMININS else "M" if l.libelle in ROLES_MASCULINS else ""
     for l in liens_p:
-        if l.nature == LienPersonne.Nature.CONJOINT:
+        if l.nature == LienPersonne.Nature.CONJOINT and l.libelle in LIBELLES_LIAISON:
+            liaisons.setdefault(tuple(sorted((l.de_id, l.vers_id))), l.source)
+        elif l.nature == LienPersonne.Nature.CONJOINT:
             cle = tuple(sorted((l.de_id, l.vers_id)))
             mariages.setdefault(cle, "")
             sources_mariage.setdefault(cle, l.source)
@@ -250,8 +257,12 @@ def construire_graphe(chemin=CHEMIN_DEFAUT, journal=print):
         conn.execute(personne + "CREATE (a)-[:FAMILLE {lien:$lien, libelle:$libelle, source:$source, extrait:$extrait}]->(b)",
                      {"a": a, "b": b, "lien": lien, "libelle": libelle, "source": source, "extrait": extrait})
     for (a, b), date in mariages.items():
-        conn.execute(personne + "CREATE (a)-[:MARIAGE {date:$date, source:$source}]->(b)",
+        conn.execute(personne + "CREATE (a)-[:MARIAGE {date:$date, source:$source, nature:'mariage'}]->(b)",
                      {"a": a, "b": b, "date": date, "source": sources_mariage.get((a, b), "wikidata")})
+    liaisons = {cle: src for cle, src in liaisons.items() if cle not in mariages}  # marié ensuite : un mariage
+    for (a, b), source in liaisons.items():
+        conn.execute(personne + "CREATE (a)-[:MARIAGE {date:'', source:$source, nature:'liaison'}]->(b)",
+                     {"a": a, "b": b, "source": source})
     for (a, b, libelle), (source, extrait) in pros.items():
         conn.execute(personne + "CREATE (a)-[:PRO {libelle:$libelle, source:$source, extrait:$extrait}]->(b)",
                      {"a": a, "b": b, "libelle": libelle, "source": source, "extrait": extrait})
@@ -268,7 +279,7 @@ def construire_graphe(chemin=CHEMIN_DEFAUT, journal=print):
     shutil.rmtree(chemin) if chemin.is_dir() else None  # ancien format (dossier)
     os.replace(provisoire, chemin)
     stats = {"personnes": len(personnes), "batailles": len(batailles), "famille": len(famille),
-             "dont alliances déduites": nb_alliances, "mariages": len(mariages), "liens professionnels": len(pros), "participations": len(participations), "sous_ordres": len(sous_ordres)}
+             "dont alliances déduites": nb_alliances, "mariages": len(mariages), "liaisons": len(liaisons), "liens professionnels": len(pros), "participations": len(participations), "sous_ordres": len(sous_ordres)}
     journal("Graphe Kùzu construit : " + ", ".join(f"{v} {k}" for k, v in stats.items()))
     return stats
 
@@ -302,7 +313,9 @@ class Graphe:
                         "image": image, **{t: 0 for t in TYPES}}
         for type_, table in (("famille", "FAMILLE"), ("mariage", "MARIAGE"), ("professionnel", "PRO"),
                              ("commandement", "SOUS_ORDRES"), ("bataille", "PARTICIPE")):
-            for id_, nb in self.requete(f"MATCH (p:Personne)-[r:{table}]-() RETURN p.id, count(r)"):
+            # Colonne « Mariages » : les liaisons n'y sont pas comptées
+            filtre = " WHERE r.nature = 'mariage'" if table == "MARIAGE" else ""
+            for id_, nb in self.requete(f"MATCH (p:Personne)-[r:{table}]-(){filtre} RETURN p.id, count(r)"):
                 res[id_][type_] = nb
         return sorted(res.values(), key=lambda p: _mots(p["nom"]))
 
@@ -348,10 +361,11 @@ class Graphe:
                     ajouter(("professionnel", a, b, libelle), {"de": a, "vers": b, "type": "professionnel", "libelle": libelle,
                                                                "source": source, "extrait": extrait}, a, b)
             if "mariage" in types:
-                for a, b, date in self.requete(
+                for a, b, date, nature in self.requete(
                         "MATCH (a:Personne)-[r:MARIAGE]->(b:Personne) WHERE a.id IN $ids OR b.id IN $ids "
-                        "RETURN a.id, b.id, r.date", ids=frontiere):
-                    ajouter(("mariage", a, b), {"de": a, "vers": b, "type": "mariage", "date": date}, a, b)
+                        "RETURN a.id, b.id, r.date, r.nature", ids=frontiere):
+                    ajouter(("mariage", a, b), {"de": a, "vers": b, "type": "mariage", "date": date,
+                                                "liaison": nature == "liaison"}, a, b)
             if "commandement" in types:
                 for a, b, nom, date in self.requete(
                         "MATCH (a:Personne)-[r:SOUS_ORDRES]->(b:Personne) WHERE a.id IN $ids OR b.id IN $ids "
@@ -438,6 +452,8 @@ def raisons(resultat, id_):
             continue
         if l["type"] in ("famille", "professionnel"):
             phrases.append(phrase_lien(l, nom) + (" (déduit)" if l.get("source") == "déduit" else ""))
+        elif l["type"] == "mariage" and l.get("liaison"):
+            phrases.append(f"{nom(a)} et {nom(b)} ont eu une liaison")
         elif l["type"] == "mariage":
             phrases.append(f"{nom(a)} a épousé {nom(b)}" + (f" ({_annee(l['date'])})" if l["date"] else ""))
         elif a == id_:

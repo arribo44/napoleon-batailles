@@ -76,10 +76,13 @@ class Command(BaseCommand):
         parser.add_argument("--arreter", action="store_true", help="Arrêter le batch qui tourne en arrière-plan")
         parser.add_argument("--bilan", action="store_true", help="OK / DÉJÀ / KO par étape, et liste des KO")
         parser.add_argument("--silencieux", action="store_true", help="Ne pas recopier le journal à l'écran")
+        parser.add_argument("--guerre", metavar="QID",
+                            help="Limiter aux batailles de cette guerre (QID Wikidata, ex. Q18817) et aux militaires "
+                                 "qui y ont participé")
 
     # ------------------------------------------------------------------ point d'entrée
 
-    def handle(self, *args, etapes, arriere_plan, arreter, bilan, silencieux, **opts):
+    def handle(self, *args, etapes, arriere_plan, arreter, bilan, silencieux, guerre=None, **opts):
         inconnues = [e for e in etapes if e not in ETAPES]
         if inconnues:
             raise CommandError(f"Étape(s) inconnue(s) : {', '.join(inconnues)} (possibles : {', '.join(ETAPES)})")
@@ -88,7 +91,8 @@ class Command(BaseCommand):
         if arreter:
             return self.arreter_batch()
         if arriere_plan:
-            return self.detacher(etapes)
+            return self.detacher(etapes, guerre)
+        self.guerre = guerre
 
         self.journal = Journal(DOSSIER, console=not silencieux)
         FICHIER_PID.write_text(str(os.getpid()))
@@ -113,11 +117,12 @@ class Command(BaseCommand):
 
     # ------------------------------------------------------------------ pilotage
 
-    def detacher(self, etapes):
+    def detacher(self, etapes, guerre=None):
         """Relance la commande dans une nouvelle session, sans terminal : tout va dans le journal."""
         if FICHIER_PID.exists() and _vivant(int(FICHIER_PID.read_text())):
             raise CommandError(f"Un batch tourne déjà (pid {FICHIER_PID.read_text()}) : --arreter pour l'arrêter")
-        p = subprocess.Popen([sys.executable, "manage.py", "batch", *etapes, "--silencieux"],
+        options = ["--guerre", guerre] if guerre else []
+        p = subprocess.Popen([sys.executable, "manage.py", "batch", *etapes, *options, "--silencieux"],
                              cwd=settings.BASE_DIR, start_new_session=True,
                              stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         self.stdout.write(f"Batch lancé en arrière-plan (pid {p.pid}).\n"
@@ -175,11 +180,23 @@ class Command(BaseCommand):
     def fin_etape(self, etape):
         self.journal.noter("FIN", etape, self.journal.bilan_etape(etape))
 
+    # ------------------------------------------------------------------ périmètre (--guerre)
+
+    def batailles(self):
+        qs = Bataille.objects.all()
+        return qs.filter(guerre__wikidata_id=self.guerre) if self.guerre else qs
+
+    def militaires(self):
+        qs = Militaire.objects.all()
+        if self.guerre:
+            qs = qs.filter(participations__bataille__guerre__wikidata_id=self.guerre).distinct()
+        return qs
+
     # ------------------------------------------------------------------ étapes
 
     def etape_import(self):
         en_base = set(Bataille.objects.values_list("wikipedia_titre", flat=True))
-        listes = [(qid, nom, _lire_liste(qid)) for qid, nom in GUERRES_IMPORT]
+        listes = [(qid, nom, _lire_liste(qid)) for qid, nom in GUERRES_IMPORT if not self.guerre or qid == self.guerre]
         self.debut_etape("import", sum(len(t) for _, _, t in listes))
         for qid, nom, titres in listes:
             for titre in titres:
@@ -192,14 +209,14 @@ class Command(BaseCommand):
         self.fin_etape("import")
 
     def etape_resumes(self):
-        pks = list(Bataille.objects.filter(resume="").order_by("pk").values_list("pk", flat=True))
+        pks = list(self.batailles().filter(resume="").order_by("pk").values_list("pk", flat=True))
         self.debut_etape("resumes", len(pks))
         for pk in pks:
             self.lancer("resumes", f"bataille {pk}", "completer_resumes", str(pk))
         self.fin_etape("resumes")
 
     def etape_relier_batailles(self):
-        pks = list(Bataille.objects.order_by(F("date_debut").asc(nulls_last=True), "pk").values_list("pk", flat=True))
+        pks = list(self.batailles().order_by(F("date_debut").asc(nulls_last=True), "pk").values_list("pk", flat=True))
         self.debut_etape("relier-batailles", len(pks))
         for pk in pks:
             # --militaires sans valeur : aucun article de militaire ici (c'est l'étape suivante)
@@ -208,7 +225,7 @@ class Command(BaseCommand):
         self.fin_etape("relier-batailles")
 
     def etape_relier_militaires(self):
-        pks = list(Militaire.objects.order_by("pk").values_list("pk", flat=True))
+        pks = list(self.militaires().order_by("pk").values_list("pk", flat=True))
         self.debut_etape("relier-militaires", len(pks))
         for pk in pks:
             # --batailles sans valeur : aucun article de bataille ici (fait à l'étape précédente)
@@ -217,8 +234,9 @@ class Command(BaseCommand):
         self.fin_etape("relier-militaires")
 
     def etape_traites(self):
-        self.debut_etape("traites", len(GUERRES_TRAITES))
-        for qid in GUERRES_TRAITES:
+        guerres = [self.guerre] if self.guerre else GUERRES_TRAITES
+        self.debut_etape("traites", len(guerres))
+        for qid in guerres:
             self.lancer("traites", f"guerre {qid}", "importer_traites", qid)
         self.fin_etape("traites")
 
@@ -235,14 +253,14 @@ class Command(BaseCommand):
         self._graphe("graphe-final")
 
     def etape_entourage(self):
-        pks = list(Militaire.objects.filter(entourage_maj__isnull=True).order_by("pk").values_list("pk", flat=True))
+        pks = list(self.militaires().filter(entourage_maj__isnull=True).order_by("pk").values_list("pk", flat=True))
         self.debut_etape("entourage", len(pks))
         for pk in pks:
             self.lancer("entourage", f"militaire {pk}", "construire_chronologie", str(pk), "--entourage")
         self.fin_etape("entourage")
 
     def etape_fiches(self):
-        pks = list(Militaire.objects.filter(fiche_maj__isnull=True).order_by("pk").values_list("pk", flat=True))
+        pks = list(self.militaires().filter(fiche_maj__isnull=True).order_by("pk").values_list("pk", flat=True))
         self.debut_etape("fiches", len(pks))
         for pk in pks:
             # Sans le graphe ni les liens entre personnes : traitements globaux, faits une fois à la fin

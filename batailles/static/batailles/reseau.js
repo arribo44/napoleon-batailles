@@ -12,7 +12,7 @@
   const RECENTRER = conteneur.dataset.recentrer === "1";
   const TYPES = {
     famille:      { nom: "Famille",            couleur: "#3a8a4f" },
-    mariage:      { nom: "Mariage",            couleur: "#c0397b" },
+    mariage:      { nom: "Mariage ou liaison", couleur: "#c0397b" },
     professionnel: { nom: "Lien professionnel", couleur: "#b8660b" },
     commandement: { nom: "Sous les ordres de", couleur: "#1f3a68" },
     bataille:     { nom: "Bataille",           couleur: "#a89f8f" },
@@ -50,6 +50,9 @@
     }
     if (l.type === "professionnel") {
       return { ...e, ...etiquette, arrows: "to", dashes: [2, 4], title: phrase() };
+    }
+    if (l.type === "mariage" && l.liaison) {  // compagnon / compagne : pas un mariage
+      return { ...e, width: 2, dashes: [6, 4], title: "Liaison (compagnon, compagne)" };
     }
     if (l.type === "mariage") {
       return { ...e, width: 3, title: "Mariage" + (l.date ? " " + annee(l.date) : ""),

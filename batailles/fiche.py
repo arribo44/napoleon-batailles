@@ -540,6 +540,27 @@ def liens_du_texte(segs, qid_de, humains, sujet_defaut=None, sexes=None):
     return out
 
 
+def filiations_contradictoires(liens, ents):
+    """Liens « A est parent de B » tirés d'un article, que Wikidata contredit.
+
+    Quand Wikidata connaît les parents de B (P22, P25), un autre parent tiré du texte est une erreur
+    d'attribution. Exemple : « Adèle de La Rochefoucauld, dame du palais des impératrices Joséphine puis
+    Marie-Louise, fille du comte Alexandre-François de La Rochefoucauld » ne fait pas du comte le père
+    de Marie-Louise.
+    """
+    faux = []
+    for l in liens:
+        if l.source != "wikipedia" or l.nature != LienPersonne.Nature.PARENT:
+            continue
+        e = ents.get(l.vers_id)
+        if not e or "missing" in e:
+            continue
+        connus = set(w.qids_de(e, "P22") + w.qids_de(e, "P25"))
+        if connus and l.de_id not in connus:
+            faux.append(l)
+    return faux
+
+
 def _id(personne, suffixe=""):
     q, nom = personne
     return q or f"nom:{nom}{suffixe}"
@@ -818,6 +839,10 @@ def completer_fiche(militaire, ent=None, html=None, journal=print):
         humains = {q: w.libelle(e) for q, e in ents.items() if "missing" not in e and w.Q_HUMAIN in w.qids_de(e, "P31")}
         sexes = {q: SEXE.get((w.qids_de(ents[q], "P21") or [""])[0], "") for q in humains}
         liens = liens_descendance(militaire, militaire.descendance, qid_de, humains, sexes)
+        faux = filiations_contradictoires(liens, ents)
+        for l in faux:
+            journal(f"[{militaire.nom}] filiation écartée (contredite par Wikidata) : {l.de_nom} parent de {l.vers_nom}")
+        liens = [l for l in liens if l not in faux]
         LienPersonne.objects.bulk_create(liens, ignore_conflicts=True)
         nb = len(liens)
         # Liens des segments vers les QID (pour l'affichage : fiche locale si la personne est connue)

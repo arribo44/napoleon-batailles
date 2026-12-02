@@ -251,6 +251,26 @@ class GrapheTests(TestCase):
         _, niveaux = self.explorer(2, ["commandement", "mariage"])
         self.assertEqual(niveaux, {"Q40756": 0, "Q517": 1, "nom:Marie-Louise d'Autriche": 2})
 
+    def test_liaison_distincte_du_mariage(self):
+        """Une compagne (Wikidata P451) n'est pas une épouse, et ne crée pas d'alliance."""
+        from .graphe import Graphe, construire_graphe, raisons
+        from .models import LienPersonne
+        N = LienPersonne.Nature
+        LienPersonne.objects.create(de_id="Q517", de_nom="Napoléon Ier", vers_id="Q20", vers_nom="Albine",
+                                    nature=N.CONJOINT, libelle="compagne", source="wikidata")
+        LienPersonne.objects.create(de_id="Q21", de_nom="Frère d'Albine", vers_id="Q20", vers_nom="Albine",
+                                    nature=N.FRATRIE, libelle="frère", source="wikidata")
+        construire_graphe(self.chemin, journal=lambda *a: None)
+        g = Graphe(self.chemin)
+        r = g.explorer("Q517", 1, ["mariage", "famille"])
+        liaison = next(l for l in r["liens"] if l["type"] == "mariage" and "Q20" in (l["de"], l["vers"]))
+        self.assertTrue(liaison["liaison"])
+        self.assertEqual(raisons(r, "Q20"), ["Albine et Napoléon Ier ont eu une liaison"])
+        # Pas d'alliance déduite (le frère d'Albine n'est pas beau-frère de Napoléon)
+        self.assertNotIn("Q21", r["noeuds"])
+        napoleon = next(p for p in g.personnes() if p["id"] == "Q517")
+        self.assertEqual(napoleon["mariage"], 1)  # Marie-Louise ; la liaison n'est pas comptée
+
     def test_bataille_et_chef_adverse(self):
         from .graphe import raisons
         r, niveaux = self.explorer(1, ["bataille", "commandement"])
@@ -588,3 +608,19 @@ class JournalisationTests(TestCase):
         self.assertFalse(relu.deja_fait("import", "Bataille Y"))
         self.assertEqual(lire_journal(self.dossier / "journal.log")[0][3], "Bataille X | bis")
         relu.fermer()
+
+
+class FiliationTests(TestCase):
+    """Un parent tiré du texte, contredit par les parents connus de Wikidata, est écarté."""
+
+    def test_filiation_contredite(self):
+        from .fiche import filiations_contradictoires
+        from .models import LienPersonne
+        P = LienPersonne.Nature.PARENT
+        ent = {"claims": {"P22": [{"mainsnak": {"snaktype": "value", "datavalue": {"value": {"id": "Q130834"}}}}]}}
+        faux = LienPersonne(de_id="Q999", de_nom="Comte", vers_id="Q157491", vers_nom="Marie-Louise",
+                            nature=P, source="wikipedia")
+        vrai = LienPersonne(de_id="Q130834", de_nom="François Ier", vers_id="Q157491", vers_nom="Marie-Louise",
+                            nature=P, source="wikipedia")
+        inconnu = LienPersonne(de_id="Q999", de_nom="Comte", vers_id="Q5", vers_nom="Adèle", nature=P, source="wikipedia")
+        self.assertEqual(filiations_contradictoires([faux, vrai, inconnu], {"Q157491": ent}), [faux])

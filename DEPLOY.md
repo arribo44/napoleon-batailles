@@ -186,6 +186,7 @@ La commande `batch` enchaîne toutes les étapes d'alimentation. Chaque traiteme
 ```bash
 python manage.py batch --arriere-plan                 # toutes les étapes, détaché du terminal
 python manage.py batch relier-militaires fiches       # seulement ces étapes, au premier plan
+python manage.py batch --guerre Q18817 --arriere-plan # seulement les batailles de la Première Coalition et leurs militaires
 python manage.py batch --bilan                        # OK / DÉJÀ / KO par étape, et liste des KO
 python manage.py batch --arreter                      # arrêt (le traitement interrompu est noté ARRÊT)
 tail -f batch/journal.log                             # suivi
