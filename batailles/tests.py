@@ -754,3 +754,54 @@ class CacheWikimediaTests(TestCase):
             with mock.patch.dict(os.environ, {"WIKIMEDIA_SANS_CACHE": "1"}):
                 w.entites(["Q1"])
         self.assertEqual(api.call_count, 2)
+
+
+class StatistiquesMilitairesTests(TestCase):
+    """Page Statistiques des militaires : paliers de carrière, Légion d'honneur, familles, commandement."""
+
+    def setUp(self):
+        import datetime
+        from .models import Bataille, Evenement, Guerre, Militaire, Participation, Personne, Relation
+        from . import stats_militaires
+        stats_militaires._memo.clear()
+        E = Evenement.Type
+        self.g = Guerre.objects.create(nom="Première", wikidata_id="Q1")
+        self.b = Bataille.objects.create(nom="Valmy", wikidata_id="QV", wikipedia_titre="Valmy", guerre=self.g,
+                                         date_debut=datetime.date(1792, 9, 20), issue="Victoire française", camp_francais=1)
+        self.ancienne = Bataille.objects.create(nom="Rossbach", wikidata_id="QR", wikipedia_titre="Rossbach",
+                                                date_debut=datetime.date(1757, 11, 5))
+        self.k = Militaire.objects.create(nom="Kellermann", wikidata_id="QK", categorie="marechal",
+                                          date_naissance=datetime.date(1735, 5, 28))
+        self.f = Militaire.objects.create(nom="Fils Kellermann", wikidata_id="QF", categorie="general",
+                                          date_naissance=datetime.date(1770, 8, 4))
+        Participation.objects.create(militaire=self.k, bataille=self.b, camp=1, role="commandant", source="infobox")
+        Participation.objects.create(militaire=self.k, bataille=self.ancienne, camp=1, role="participant", source="wikidata")
+        d = datetime.date
+        for titre, date in (("Promu sous-lieutenant", d(1756, 1, 1)), ("Promu maréchal de camp", d(1788, 1, 1)),
+                            ("Promu général de division", d(1792, 1, 1))):
+            Evenement.objects.create(militaire=self.k, date=date, type=E.GRADE, titre=titre, source="wikipedia")
+        Evenement.objects.create(militaire=self.k, date=d(1804, 2, 2), type=E.DISTINCTION,
+                                 titre="Grand officier de la Légion d'honneur", source="wikidata")
+        Evenement.objects.create(militaire=self.k, date=d(1808, 6, 3), type=E.TITRE, titre="Duc de Valmy", source="wikipedia")
+        p = Personne.objects.create(nom="Fils Kellermann", wikidata_id="QF", militaire=self.f)
+        Relation.objects.create(militaire=self.k, personne=p, type="enfant")
+
+    def test_donnees(self):
+        from .stats_militaires import donnees
+        m = {x["n"]: x for x in donnees()["militaires"]}
+        k = m["Kellermann"]
+        # Chaque grade ne date que son palier (le maréchal de camp de 1788 ne date pas le grade de capitaine)
+        self.assertEqual(k["pal"], {"6": 1756, "12": 1788, "13": 1792})
+        self.assertEqual(k["lh"], {"3": 1804})
+        self.assertEqual(k["ti"], {"duc": 1808})
+        self.assertEqual(k["anc"], ["Autres batailles"])        # Rossbach, sans guerre : vétéran
+        self.assertEqual(k["b"], [[self.b.pk, "c", 1]])        # la bataille d'avant 1792 n'est pas une bataille de la période
+        self.assertTrue(k["fr"])
+        self.assertEqual(k["fam"], m["Fils Kellermann"]["fam"])
+
+    def test_page(self):
+        from django.urls import reverse
+        r = self.client.get(reverse("statistiques_militaires"), {"guerre": self.g.pk})
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.context["guerre"], str(self.g.pk))
+        self.assertEqual([g["nom"] for g in r.context["donnees_militaires"]["guerres"]], ["Première"])

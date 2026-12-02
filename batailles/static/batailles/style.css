@@ -224,3 +224,11 @@ td.guerre { white-space: nowrap; }
 .num.guerre { background-color: var(--c); }
 .legende-carte .pastille { width: 11px; height: 11px; margin-right: 5px; }
 .leaflet-marker-icon > .num { width: 100%; height: 100%; box-sizing: border-box; line-height: 22px; }
+/* Statistiques : onglets Batailles / Militaires, grandes parties, dynasties */
+.onglets { font: 15px sans-serif; margin: -.4rem 0 .6rem; }
+.onglets b { color: var(--text-primary); }
+h2.partie { margin-top: 2.2rem; }
+.familles ul { columns: 2 380px; padding-left: 1.1rem; margin: .4rem 0; }
+.familles li { break-inside: avoid; margin-bottom: .35rem; font-size: 14px; }
+.familles small { color: var(--text-secondary); }
+.familles a.hors-filtre { color: var(--text-secondary); }

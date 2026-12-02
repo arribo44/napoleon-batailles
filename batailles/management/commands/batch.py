@@ -63,6 +63,7 @@ ETAPES = {
     "fiches": "décès, descendance, liens de parenté de chaque militaire qui n'en a pas",
     "anciennes": "batailles d'avant 1792 citées par nos militaires : liste, puis import (sans nouveaux militaires)",
     "relier-anciennes": "relier les militaires aux batailles d'avant 1792 (articles des batailles et des vétérans)",
+    "origines": "départements des lieux de naissance (cache Wikimedia, pour les statistiques des militaires)",
     "liens-personnes": "liens Wikidata entre personnes de la base (traitement global, une fois)",
     "graphe-final": "reconstruire le graphe Réseau avec tout ce qui précède",
 }
@@ -341,6 +342,10 @@ class Command(BaseCommand):
         self.lancer_tous("relier-anciennes", [
             (f"militaire {pk}", ["relier_batailles", "--batailles", "--militaires", str(pk), "--sans-ajout",
                                  "--sans-graphe"]) for pk in veterans])
+
+    def etape_origines(self):
+        self.journal.oublier("origines", "global")  # toujours refait : de nouveaux lieux ont pu arriver
+        self.lancer_tous("origines", [("global", ["precharger_origines"])])
 
     def etape_liens_personnes(self):
         self.journal.oublier("liens-personnes", "global")  # toujours refait

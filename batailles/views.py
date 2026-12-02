@@ -314,6 +314,7 @@ def _bilan_camp(effectifs):
         taux = {"min": round(100 * pertes[0] / hommes[1], 1), "max": min(100.0, round(100 * pertes[1] / hommes[0], 1))}
     return {
         "hommes": v(hommes), "renforts": v(_somme(effectifs, C.RENFORTS)), "canons": v(_somme(effectifs, C.CANONS)),
+        "navires": v(_somme(effectifs, C.NAVIRES)),
         "morts": v(morts), "blesses": v(blesses), "morts_blesses": v(mb), "disparus": v(disparus),
         "prisonniers": v(prisonniers), "pertes": v(pertes), "taux": taux, "incomplet": incomplet,
     }
@@ -322,6 +323,39 @@ def _bilan_camp(effectifs):
 # Les statistiques portent sur les guerres de la Révolution et de l'Empire : les batailles d'avant 1792
 # (carrière ancienne des vétérans : guerre de Sept Ans, d'indépendance américaine…) n'y entrent pas.
 ANNEE_DEBUT_STATS = 1792
+
+
+def _pays_bataille(qid):
+    """Pays actuel d'une bataille, lu dans le cache Wikimedia seulement ("" si inconnu).
+
+    P17 (pays) mêle souvent États d'alors et d'aujourd'hui : on garde un État non dissous (sans P576).
+    Sans P17 utilisable, on passe par le lieu (P276) ou l'entité administrative (P131)."""
+    from . import cache_wikimedia as cache
+    from . import wikimedia as w
+
+    def ent(q):
+        e = cache.lire_un("entites", q) if q else None
+        return e if e and "missing" not in e else None
+
+    def actuel(e):
+        for q in w.qids_de(e, "P17"):
+            p = ent(q)
+            if p and not w.valeurs(p, "P576"):
+                return w.libelle(p)
+        return ""
+
+    e = ent(qid)
+    if not e:
+        return ""
+    pays = actuel(e)
+    for prop in ("P276", "P131"):
+        for q in w.qids_de(e, prop)[:2]:
+            if pays:
+                return pays
+            lieu = ent(q)
+            if lieu:
+                pays = actuel(lieu)
+    return pays
 
 
 def _guerres_filtre(depuis=None):
@@ -354,6 +388,7 @@ def statistiques(request):
             camps[cote]["belligerants"] = (b.camps[camp - 1].get("belligérants", "") if camp <= len(b.camps) else "").replace("\n", ", ")
         annee = b.date_debut.year if b.date_debut else None
         lignes.append({
+            "pays": _pays_bataille(b.wikidata_id),
             "id": b.pk, "nom": b.nom, "url": b.get_absolute_url(), "date": b.date_debut.isoformat() if b.date_debut else "",
             "annee": annee or "", "guerre": b.guerre_id, "issue": classer_issue(b.issue, annee),
             "issue_texte": (b.issue or "").split("\n")[0][:120], "chiffres": bool(par_camp), "camp_francais": bool(b.camp_francais),
@@ -377,6 +412,24 @@ def statistiques(request):
             "issues": LIBELLES,
             "deces": {k: deces[k] for k in ("types", "categories", "violentes", "militaires")},
         },
+    })
+
+
+def statistiques_militaires(request):
+    """Carrières, commandement, origines, destins et titres des militaires, filtrables par guerre (dans le
+    navigateur, statistiques_militaires.js). Un militaire compte dans une guerre s'il a combattu dans l'une
+    de ses batailles. Les batailles d'avant 1792 comptent seulement pour les « vétérans de l'Ancien Régime »."""
+    from .stats_militaires import donnees
+    guerres = list(_guerres_filtre(depuis=ANNEE_DEBUT_STATS))
+    guerre = request.GET.get("guerre", "")
+    if guerre != "aucune" and not (guerre.isdigit() and any(g.pk == int(guerre) for g in guerres)):
+        guerre = ""
+    d = donnees()
+    return render(request, "batailles/statistiques_militaires.html", {
+        "guerres": guerres,
+        "guerre": guerre,
+        "nb_militaires": len(d["militaires"]),
+        "donnees_militaires": {**d, "guerres": [{"id": g.pk, "nom": g.nom, **couleur_guerre(g)} for g in guerres]},
     })
 
 

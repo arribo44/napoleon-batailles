@@ -7,11 +7,11 @@
   const src = document.getElementById("donnees-stats");
   if (!src) return;
   const DONNEES = JSON.parse(src.textContent);
-  const infobulle = document.getElementById("infobulle");
-  const NS = "http://www.w3.org/2000/svg";
-  const fmt = new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 0 });
-  const fmtCompact = new Intl.NumberFormat("fr-FR", { notation: "compact", maximumFractionDigits: 1 });
-  const fmtPct = new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 0 });
+  const {
+    fmt, fmtCompact, AXE, RAYON, somme, moyenne, mediane, pluriel, el, html, cheminBarre, cheminColonne, pasAgreable,
+    texteTronque, interactif, listeNoms, grilleVerticale, grilleHorizontale, vide, tuile, CATEGORIES,
+  } = window.Stats;
+  const fmtPct = fmt;
 
   const SERIES = [
     { cle: "france", nom: "France", var: "--serie-france" },
@@ -32,7 +32,7 @@
   const TOP = 20;
 
   // Géométrie (mark specs : barres fines, extrémité arrondie de 4 px, 2 px entre segments voisins)
-  const BARRE = 14, ESPACE = 2, GROUPE = 22, DROITE = 120, AXE = 28, RAYON = 4;
+  const BARRE = 14, ESPACE = 2, GROUPE = 22, DROITE = 120;
 
   const etat = {
     guerre: new URLSearchParams(location.search).get("guerre") || "",
@@ -44,119 +44,9 @@
 
   const texteValeur = (v) => (!v ? "n. d." : v.min === v.max ? fmt.format(v.min) : `${fmt.format(v.min)} – ${fmt.format(v.max)}`);
   const milieu = (v) => (v ? (v.min + v.max) / 2 : null);
-  const somme = (t) => t.reduce((a, b) => a + b, 0);
-  const moyenne = (t) => (t.length ? somme(t) / t.length : null);
-  const mediane = (t) => {
-    if (!t.length) return null;
-    const u = [...t].sort((a, b) => a - b), m = Math.floor(u.length / 2);
-    return u.length % 2 ? u[m] : (u[m - 1] + u[m]) / 2;
-  };
-  const pluriel = (n, mot, pl) => `${fmt.format(n)} ${n > 1 ? pl || mot + "s" : mot}`;
   // Nom suivi de l'année, sauf si le nom la contient déjà (« Bataille de Leipzig (1813) »)
   const avecAnnee = (b) => (!b.annee || b.nom.includes(String(b.annee)) ? b.nom : `${b.nom} (${b.annee})`);
   const nomCourt = (nom) => nom.replace(/^(Bataille|Combat|Siège|Prise) (de la |de l'|d'|de |du |des )/, "");
-
-  function el(tag, attrs, parent) {
-    const n = document.createElementNS(NS, tag);
-    Object.entries(attrs || {}).forEach(([k, v]) => n.setAttribute(k, v));
-    if (parent) parent.appendChild(n);
-    return n;
-  }
-  function html(tag, classe, texte, parent) {
-    const n = document.createElement(tag);
-    if (classe) n.className = classe;
-    if (texte !== undefined) n.textContent = texte;
-    if (parent) parent.appendChild(n);
-    return n;
-  }
-
-  // Barre horizontale ancrée à gauche, extrémité droite arrondie si demandé
-  function cheminBarre(x0, x1, y, h, arrondi) {
-    const l = Math.max(0, x1 - x0);
-    const r = arrondi ? Math.min(RAYON, l, h / 2) : 0;
-    return `M${x0},${y} H${x0 + l - r} Q${x0 + l},${y} ${x0 + l},${y + r} V${y + h - r} Q${x0 + l},${y + h} ${x0 + l - r},${y + h} H${x0} Z`;
-  }
-  // Colonne ancrée en bas, sommet arrondi si demandé
-  function cheminColonne(x, yBas, yHaut, l, arrondi) {
-    const h = Math.max(0, yBas - yHaut);
-    const r = arrondi ? Math.min(RAYON, h, l / 2) : 0;
-    return `M${x},${yBas} V${yHaut + r} Q${x},${yHaut} ${x + r},${yHaut} H${x + l - r} Q${x + l},${yHaut} ${x + l},${yHaut + r} V${yBas} Z`;
-  }
-
-  function pasAgreable(max, entier) {
-    const brut = max / 4;
-    const puissance = Math.pow(10, Math.floor(Math.log10(brut || 1)));
-    const pas = [1, 2, 2.5, 5, 10].map((m) => m * puissance).find((p) => p >= brut) || puissance * 10;
-    return entier ? Math.max(1, Math.ceil(pas)) : pas;
-  }
-
-  // Texte SVG tronqué à une largeur (avec « … » et le nom complet en info-bulle native)
-  function texteTronque(parent, attrs, texte, largeurMax) {
-    const t = el("text", attrs, parent);
-    t.textContent = texte;
-    if (t.getComputedTextLength && t.getComputedTextLength() > largeurMax) {
-      let n = texte.length;
-      while (n > 3 && t.getComputedTextLength() > largeurMax) t.textContent = texte.slice(0, --n) + "…";
-      el("title", {}, t).textContent = texte;
-    }
-    return t;
-  }
-
-  // Info-bulle : lignes [{classe, texte, cle}] ; placée près du pointeur
-  function montrer(evt, lignes) {
-    infobulle.replaceChildren();
-    lignes.forEach((l) => {
-      const d = html("div", l.classe, undefined, infobulle);
-      if (l.cle) {
-        const c = html("i", "ib-cle", undefined, d);
-        c.style.background = l.cle;
-      }
-      d.append(document.createTextNode(l.texte));
-    });
-    infobulle.hidden = false;
-    infobulle.style.left = Math.max(8, Math.min(window.innerWidth - infobulle.offsetWidth - 12, evt.clientX + 14)) + "px";
-    infobulle.style.top = (evt.clientY + 14 + window.scrollY) + "px";
-  }
-  const cacher = () => { infobulle.hidden = true; };
-
-  // Marque survolable et atteignable au clavier
-  function interactif(g, lignes, clic) {
-    const f = typeof lignes === "function" ? lignes : () => lignes;
-    g.addEventListener("pointermove", (e) => montrer(e, f()));
-    g.addEventListener("pointerleave", cacher);
-    g.addEventListener("focus", () => { const r = g.getBoundingClientRect(); montrer({ clientX: r.left + 40, clientY: r.top }, f()); });
-    g.addEventListener("blur", cacher);
-    if (clic) {
-      g.style.cursor = "pointer";
-      g.addEventListener("click", clic);
-      g.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); clic(); } });
-    }
-  }
-
-  function listeNoms(noms, max = 12) {
-    const l = noms.slice(0, max).map((n) => ({ classe: "ib-detail", texte: n }));
-    if (noms.length > max) l.push({ classe: "ib-detail", texte: `… et ${noms.length - max} autres` });
-    return l;
-  }
-
-  function grilleVerticale(svg, x, borne, pas, hauteur, entier) {
-    for (let t = 0; t <= borne + 1e-9; t += pas) {
-      el("line", { x1: x(t), x2: x(t), y1: 0, y2: hauteur - AXE + 4, class: "grille" }, svg);
-      el("text", { x: x(t), y: hauteur - 8, class: "axe", "text-anchor": "middle" }, svg).textContent =
-        !entier && borne >= 10000 ? fmtCompact.format(t) : fmt.format(t);
-    }
-  }
-  function grilleHorizontale(svg, y, borne, pas, gauche, largeur, entier) {
-    for (let t = 0; t <= borne + 1e-9; t += pas) {
-      el("line", { x1: gauche, x2: largeur, y1: y(t), y2: y(t), class: "grille" }, svg);
-      el("text", { x: gauche - 6, y: y(t) + 4, class: "axe", "text-anchor": "end" }, svg).textContent =
-        !entier && borne >= 10000 ? fmtCompact.format(t) : fmt.format(t);
-    }
-  }
-
-  function vide(conteneur, message) {
-    conteneur.replaceChildren(html("p", "sous", message || "Aucune donnée pour ce filtre."));
-  }
 
   // ------------------------------------------------------------------ filtre
 
@@ -178,21 +68,6 @@
   }
 
   // ------------------------------------------------------------------ tuiles
-
-  function tuile(parent, libelle, valeur, lignes) {
-    const t = html("div", "tuile", undefined, parent);
-    html("div", "tuile-libelle", libelle, t);
-    if (valeur !== null && valeur !== undefined) html("div", "tuile-valeur", valeur, t);
-    (lignes || []).forEach((l) => {
-      const d = html("div", "tuile-ligne", undefined, t);
-      if (l.serie) html("i", "cle " + l.serie, undefined, d);
-      if (l.couleur) { const c = html("i", "cle", undefined, d); c.style.background = l.couleur; }
-      d.append(document.createTextNode(l.texte));
-      if (l.fort !== undefined) html("b", "", l.fort, d);
-      if (l.lien) { const a = html("a", "", l.lien.texte, d); a.href = l.lien.url; }
-    });
-    return t;
-  }
 
   // Jauge segmentée (victoires / défaites / indécises / non renseignées), 2 px entre segments
   function jauge(parent, comptes, total) {
@@ -283,6 +158,7 @@
     const bande = (largeur - GAUCHE) / annees.length;
     const l = Math.max(4, Math.min(36, bande - 6));
     const svg = el("svg", { width: largeur, height: hauteur, role: "img", "aria-label": "Issue des batailles par année" });
+    conteneur.replaceChildren(svg);  // dans la page avant de mesurer les textes (troncature)
     grilleHorizontale(svg, y, borne, pas, GAUCHE, largeur, true);
 
     annees.forEach((a, i) => {
@@ -337,6 +213,7 @@
     const x = (v) => GAUCHE + (v / borne) * zone;
     const hauteur = lignes.length * PAS + AXE;
     const svg = el("svg", { width: largeur, height: hauteur, role: "img", "aria-label": "Victoires et défaites par guerre" });
+    conteneur.replaceChildren(svg);  // dans la page avant de mesurer les textes (troncature)
     grilleVerticale(svg, x, borne, pas, hauteur, true);
 
     lignes.forEach((gr, i) => {
@@ -396,6 +273,7 @@
     const bande = (largeur - GAUCHE) / annees.length;
     const l = Math.max(3, Math.min(18, (bande - 8) / 2));
     const svg = el("svg", { width: largeur, height: hauteur, role: "img", "aria-label": `${MESURES[mesure]} par année, France et adversaires` });
+    conteneur.replaceChildren(svg);  // dans la page avant de mesurer les textes (troncature)
     grilleHorizontale(svg, y, borne, pas, GAUCHE, largeur);
 
     annees.forEach((a, i) => {
@@ -487,6 +365,132 @@
     conteneur.replaceChildren(svg);
   }
 
+
+  // ------------------------------------------------------------------ coût humain : composition des pertes
+
+  const CATS_PERTES = DETAIL_PERTES.map(([cle, nom], i) => ({ cle, nom, couleur: CATEGORIES[i] }));
+
+  function dessinerComposition(bs) {
+    const conteneur = document.getElementById("composition-pertes");
+    Stats.legende(document.getElementById("legende-composition"), CATS_PERTES);
+    // Seulement les camps dont les pertes sont détaillées (blessés connus) : sinon les morts seuls pèseraient trop
+    const detaille = (c) => c && (c.blesses || c.morts_blesses);
+    const lignes = [];
+    [["victoire", "victoires françaises"], ["defaite", "défaites françaises"]].forEach(([issue, lib]) => {
+      SERIES.forEach((s) => {
+        const lot = bs.filter((b) => b.issue === issue && detaille(b[s.cle]));
+        const totaux = CATS_PERTES.map((c) => somme(lot.map((b) => milieu(b[s.cle][c.cle]) || 0)));
+        const total = somme(totaux);
+        if (!total) return;
+        lignes.push({
+          nom: `${s.nom} · ${lib}`, sous: pluriel(lot.length, "bataille"),
+          texte: "",
+          segments: CATS_PERTES.map((c, i) => ({
+            v: (100 * totaux[i]) / total, couleur: c.couleur, aria: `${c.nom} ${fmt.format((100 * totaux[i]) / total)} %`,
+            info: [
+              { classe: "ib-valeur", texte: `${fmt.format((100 * totaux[i]) / total)} %` },
+              { classe: "ib-titre", texte: `${c.nom} · ${s.nom}, ${lib}`, cle: c.couleur },
+              { classe: "ib-detail", texte: `${fmt.format(totaux[i])} sur ${fmt.format(total)} pertes (milieu des fourchettes)` },
+              { classe: "ib-detail", texte: `${pluriel(lot.length, "bataille")} aux pertes détaillées` },
+            ],
+          })),
+        });
+      });
+    });
+    Stats.barres(conteneur, lignes, { aria: "Composition des pertes selon l'issue", borne: 100, suffixe: " %", droite: 20, gaucheMax: 280 });
+  }
+
+  // ------------------------------------------------------------------ rapport des forces et issue
+
+  const TRANCHES = [
+    { nom: "Français 2 fois moins nombreux, ou pire", min: 0, max: 0.5 },
+    { nom: "Français moins nombreux", min: 0.5, max: 0.8 },
+    { nom: "Forces à peu près égales (± 25 %)", min: 0.8, max: 1.25 },
+    { nom: "Français plus nombreux", min: 1.25, max: 2 },
+    { nom: "Français 2 fois plus nombreux, ou mieux", min: 2, max: Infinity },
+  ];
+
+  function dessinerRapport(bs) {
+    const conteneur = document.getElementById("rapport-forces");
+    Stats.legende(document.getElementById("legende-rapport"), ISSUES.map((i) => ({ nom: DONNEES.issues[i.cle], couleur: i.couleur })));
+    const avec = bs.filter((b) => b.france?.hommes && b.adversaires?.hommes);
+    document.getElementById("nb-rapport").textContent = pluriel(avec.length, "bataille");
+    const lignes = TRANCHES.map((t) => {
+      const lot = avec.filter((b) => { const r = milieu(b.france.hommes) / milieu(b.adversaires.hommes); return r >= t.min && r < t.max; });
+      const v = lot.filter((b) => b.issue === "victoire").length;
+      const tranchees = lot.filter((b) => ["victoire", "defaite", "indecise"].includes(b.issue)).length;
+      return {
+        nom: t.nom, sous: pluriel(lot.length, "bataille"),
+        texte: tranchees ? `${fmt.format((100 * v) / tranchees)} % de victoires` : "",
+        segments: ISSUES.map((i) => {
+          const sel = lot.filter((b) => b.issue === i.cle);
+          return { v: lot.length ? (100 * sel.length) / lot.length : 0, couleur: i.couleur, aria: `${DONNEES.issues[i.cle]} ${sel.length}`,
+            info: [
+              { classe: "ib-valeur", texte: `${sel.length} sur ${lot.length}` },
+              { classe: "ib-titre", texte: `${DONNEES.issues[i.cle]} · ${t.nom}`, cle: i.couleur },
+              ...listeNoms(sel.map((b) => `${nomCourt(b.nom)} (${fmt.format(milieu(b.france.hommes))} contre ${fmt.format(milieu(b.adversaires.hommes))})`), 8),
+            ] };
+        }),
+      };
+    });
+    Stats.barres(conteneur, lignes, { aria: "Issue selon le rapport des forces", borne: 100, suffixe: " %", droite: 150, gaucheMax: 300 });
+  }
+
+  // ------------------------------------------------------------------ artillerie
+
+  function dessinerArtillerie(bs) {
+    const conteneur = document.getElementById("artillerie");
+    // Batailles terrestres seulement (les canons des vaisseaux faussent le rapport), et rapport plausible
+    // (plus de 50 canons pour 1 000 hommes : effectif ou nombre de canons mal lu dans l'infobox)
+    const navale = (b) => SERIES.some((s) => b[s.cle]?.navires);
+    const avec = (b, s) => !navale(b) && b[s.cle]?.canons && b[s.cle]?.hommes
+      && (1000 * milieu(b[s.cle].canons)) / milieu(b[s.cle].hommes) <= 50;
+    const datees = bs.filter((b) => b.annee && SERIES.some((s) => avec(b, s)));
+    if (!datees.length) { Stats.vide(conteneur); return; }
+    const a0 = Math.min(...datees.map((b) => b.annee)), a1 = Math.max(...datees.map((b) => b.annee));
+    const xs = Array.from({ length: a1 - a0 + 1 }, (_, i) => ({ cle: a0 + i, libelle: String(a0 + i) }));
+    const series = SERIES.map((s) => ({ ...s, couleur: `var(${s.var})` }));
+    Stats.colonnes(conteneur, xs, series, (x, s) => {
+      const lot = datees.filter((b) => b.annee === x.cle && avec(b, s));
+      if (!lot.length) return null;
+      const canons = somme(lot.map((b) => milieu(b[s.cle].canons))), hommes = somme(lot.map((b) => milieu(b[s.cle].hommes)));
+      const v = (1000 * canons) / hommes;
+      return { v, info: [
+        { classe: "ib-valeur", texte: `${Stats.fmt1.format(v)} canons pour 1 000 hommes` },
+        { classe: "ib-titre", texte: `${s.nom} · ${x.cle}`, cle: s.couleur },
+        { classe: "ib-detail", texte: `${fmt.format(canons)} canons, ${fmt.format(hommes)} hommes, ${pluriel(lot.length, "bataille")}` },
+        ...listeNoms(lot.map((b) => `${nomCourt(b.nom)} : ${fmt.format(milieu(b[s.cle].canons))} canons`), 6),
+      ] };
+    }, { aria: "Canons pour 1 000 hommes, par année" });
+  }
+
+  // ------------------------------------------------------------------ théâtres d'opérations
+
+  function dessinerTheatres(bs) {
+    const conteneur = document.getElementById("theatres");
+    const datees = bs.filter((b) => b.annee);
+    if (!datees.length) { Stats.vide(conteneur); return; }
+    const parPays = {};
+    datees.forEach((b) => { (parPays[b.pays || "En mer ou pays inconnu"] ||= []).push(b); });
+    let pays = Object.keys(parPays).sort((a, b) => parPays[b].length - parPays[a].length);
+    const MAX = 14;
+    if (pays.length > MAX) {
+      const autres = pays.slice(MAX - 1).flatMap((p) => parPays[p]);
+      pays = pays.slice(0, MAX - 1);
+      parPays["Autres pays"] = autres;
+      pays.push("Autres pays");
+    }
+    const a0 = Math.min(...datees.map((b) => b.annee)), a1 = Math.max(...datees.map((b) => b.annee));
+    const cols = Array.from({ length: a1 - a0 + 1 }, (_, i) => ({ cle: a0 + i, libelle: String(a0 + i) }));
+    const lignes = pays.map((p) => ({ cle: p, libelle: `${p} (${parPays[p].length})` }));
+    const lot = (l, c) => parPays[l.cle].filter((b) => b.annee === c.cle);
+    Stats.chaleur(conteneur, lignes, cols, (l, c) => lot(l, c).length, (l, c, v) => [
+      { classe: "ib-valeur", texte: pluriel(v, "bataille") },
+      { classe: "ib-titre", texte: `${l.cle} · ${c.cle}` },
+      ...listeNoms(lot(l, c).map((b) => nomCourt(b.nom)), 10),
+    ], { aria: "Batailles par pays actuel et par année", legende: document.getElementById("legende-theatres") });
+  }
+
   // ------------------------------------------------------------------ tableaux rendus par le serveur
 
   function filtrerTableaux() {
@@ -532,6 +536,7 @@
       const x = (v) => G + (v / borne) * zone;
       const hauteur = types.length * PAS + AXE;
       const svg = el("svg", { width: largeur, height: hauteur, role: "img", "aria-label": "Militaires par type de décès" });
+      graph.replaceChildren(svg);  // dans la page avant de mesurer les textes (troncature)
       grilleVerticale(svg, x, borne, pas, hauteur, true);
       types.forEach((t, i) => {
         const y = i * PAS + (PAS - H) / 2, n = t.ms.length, pct = (100 * n) / ms.length;
@@ -598,6 +603,10 @@
     dessinerBilanGuerres(bs);
     dessinerAnnees(bs);
     document.querySelectorAll(".barres[data-mesure]").forEach((c) => dessinerParBataille(c, bs));
+    dessinerComposition(bs);
+    dessinerRapport(bs);
+    dessinerArtillerie(bs);
+    dessinerTheatres(bs);
     filtrerTableaux();
     dessinerDeces();
   }

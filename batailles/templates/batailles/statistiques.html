@@ -3,7 +3,8 @@
 {% block titre %}Statistiques{% endblock %}
 {% block contenu %}
 <div class="viz-root">
-<h1>Statistiques</h1>
+<h1>Statistiques des batailles</h1>
+<p class="onglets"><b>Batailles</b> · <a href="{% url 'statistiques_militaires' %}">Militaires</a></p>
 <p class="sous">Guerres de la Révolution et de l'Empire (1792-1815) : les batailles plus anciennes de la carrière des vétérans n'y entrent pas.
 Issues, forces en présence et pertes, d'après les infobox Wikipédia. Les fourchettes (« 7 000 à 9 000 morts ») sont conservées.
 Le filtre s'applique à toute la page ; survolez les graphiques pour le détail, cliquez sur une guerre pour la sélectionner.</p>
@@ -33,6 +34,21 @@ Le filtre s'applique à toute la page ; survolez les graphiques pour le détail,
   <div class="barres" id="bilan-guerres"></div>
 </div>
 
+
+<div class="graphique">
+  <h2>Théâtres d'opérations</h2>
+  <p class="sous">Nombre de batailles par pays actuel (Wikidata) et par année. Les batailles navales n'ont souvent pas de pays.</p>
+  <div class="legende-graph" id="legende-theatres"></div>
+  <div class="barres" id="theatres"></div>
+</div>
+
+<div class="graphique">
+  <h2>Rapport des forces et issue</h2>
+  <p class="sous">Batailles dont les effectifs des deux camps sont connus (<span id="nb-rapport"></span>), classées selon le rapport hommes français / hommes adverses. Part de chaque issue dans la tranche.</p>
+  <div class="legende-graph" id="legende-rapport"></div>
+  <div class="barres" id="rapport-forces"></div>
+</div>
+
 <div class="graphique">
   <h2>Pertes par année</h2>
   <p class="sous">Somme, par année, des chiffres connus (milieu des fourchettes). Les batailles sans chiffre ne comptent pas : à lire comme un ordre de grandeur.</p>
@@ -43,6 +59,14 @@ Le filtre s'applique à toute la page ; survolez les graphiques pour le détail,
   </div>
   <div class="legende-graph"><span><i class="cle france"></i>France</span><span><i class="cle adversaires"></i>Adversaires</span></div>
   <div class="barres" id="colonnes-annees"></div>
+</div>
+
+
+<div class="graphique">
+  <h2>Nature des pertes selon l'issue</h2>
+  <p class="sous">Part des morts, blessés, disparus et prisonniers dans les pertes, sur les batailles aux pertes détaillées (blessés connus).</p>
+  <div class="legende-graph" id="legende-composition"></div>
+  <div class="barres" id="composition-pertes"></div>
 </div>
 
 <div class="graphique">
@@ -67,6 +91,14 @@ Le filtre s'applique à toute la page ; survolez les graphiques pour le détail,
   </div>
   <div class="legende-graph"><span><i class="cle france"></i>France</span><span><i class="cle adversaires"></i>Adversaires</span></div>
   <div class="barres" data-mesure="hommes"></div>
+</div>
+
+
+<div class="graphique">
+  <h2>Artillerie</h2>
+  <p class="sous">Canons pour 1 000 hommes engagés, par année : somme des canons sur somme des hommes, pour les batailles terrestres où les deux sont connus (rapports de plus de 50 pour 1 000 écartés : chiffre mal lu).</p>
+  <div class="legende-graph"><span><i class="cle france"></i>France</span><span><i class="cle adversaires"></i>Adversaires</span></div>
+  <div class="barres" id="artillerie"></div>
 </div>
 
 {% if lignes %}
@@ -128,5 +160,6 @@ Sources : article Wikipédia (« fusillé », « mortellement blessé »…), Wi
 
 {% block scripts %}
 {{ donnees_stats|json_script:"donnees-stats" }}
+<script src="{% static_v 'batailles/stats_outils.js' %}"></script>
 <script src="{% static_v 'batailles/statistiques.js' %}"></script>
 {% endblock %}

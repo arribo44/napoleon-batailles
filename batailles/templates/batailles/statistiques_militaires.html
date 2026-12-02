@@ -1,0 +1,134 @@
+{% extends "batailles/base.html" %}
+{% load static versions %}
+{% block titre %}Statistiques des militaires{% endblock %}
+{% block contenu %}
+<div class="viz-root">
+<h1>Statistiques des militaires</h1>
+<p class="onglets"><a href="{% url 'statistiques' %}">Batailles</a> · <b>Militaires</b></p>
+<p class="sous">{{ nb_militaires }} militaires. Avec un filtre, un militaire compte dans une guerre s'il a combattu dans l'une de ses batailles.
+Grades, titres et distinctions sont lus dans les articles Wikipédia et dans Wikidata : à prendre comme des ordres de grandeur.
+Survolez les graphiques pour le détail et les noms.</p>
+
+<form class="filtres" method="get" id="filtre-stats">
+  <select name="guerre" aria-label="Guerre">
+    <option value="">Toutes les guerres</option>
+    {% for g in guerres %}<option value="{{ g.pk }}" {% if g.pk|stringformat:"s" == guerre %}selected{% endif %}>{{ g.nom }} ({{ g.nb }})</option>{% endfor %}
+  </select>
+  <noscript><button type="submit">Filtrer</button></noscript>
+</form>
+
+<div class="tuiles" id="tuiles"></div>
+
+<h2 class="partie">Carrières</h2>
+
+<div class="graphique">
+  <h2>Vitesse d'avancement</h2>
+  <p class="sous">Âge médian à la première nomination à chaque grade. Seuls comptent les militaires dont la date de nomination et l'année de naissance sont connues.</p>
+  <div class="barre-outils">
+    <label>Comparer <select id="comparer-avancement">
+      <option value="anciennete">officiers d'Ancien Régime et officiers de la Révolution</option>
+      <option value="marechaux">maréchaux et autres militaires</option>
+    </select></label>
+  </div>
+  <div class="legende-graph" id="legende-avancement"></div>
+  <div class="barres" id="avancement"></div>
+</div>
+
+<div class="graphique">
+  <h2>Âge des généraux au combat, année par année</h2>
+  <p class="sous">Généraux et maréchaux ayant combattu dans l'année : âge médian (ligne) et moitié centrale des âges (bande, du 1er au 3e quartile). Survolez une année pour voir le plus jeune et le plus âgé.</p>
+  <div class="barres" id="ages-generaux"></div>
+</div>
+
+<div class="graphique">
+  <h2>Les plus capés</h2>
+  <p class="sous">Militaires ayant pris part au plus grand nombre de batailles (1792-1815), avec leurs années de première et de dernière bataille.</p>
+  <div class="legende-graph" id="legende-capes"></div>
+  <div class="barres" id="plus-capes"></div>
+</div>
+
+<div class="graphique">
+  <h2>Vétérans de l'Ancien Régime</h2>
+  <p class="sous">Généraux et maréchaux qui avaient déjà combattu avant 1792, par guerre (un même général peut compter dans plusieurs guerres).</p>
+  <div class="barres" id="veterans"></div>
+</div>
+
+<h2 class="partie">Commandement</h2>
+
+<div class="graphique">
+  <h2>Bilan des commandants</h2>
+  <p class="sous">Batailles où le militaire figure parmi les commandants de l'infobox, au moins trois. Issue vue de son camp.</p>
+  <div class="barre-outils">
+    <label>Camp <select id="camp-commandants">
+      <option value="1">commandants français</option><option value="0">commandants adverses</option>
+    </select></label>
+  </div>
+  <div class="legende-graph" id="legende-commandants"></div>
+  <div class="barres" id="bilan-commandants"></div>
+</div>
+
+<div class="graphique">
+  <h2>Adversaires les plus fréquents</h2>
+  <p class="sous">Paires commandant français / commandant adverse qui se sont affrontées dans le plus de batailles.</p>
+  <div class="barres" id="adversaires"></div>
+</div>
+
+<h2 class="partie">Origines</h2>
+
+<div class="graphique">
+  <h2>Départements de naissance</h2>
+  <p class="sous"><span id="couverture-departements"></span> Départements actuels.</p>
+  <div class="barres" id="departements"></div>
+</div>
+
+<div class="graphique">
+  <h2>Étrangers au service de la France</h2>
+  <p class="sous">Militaires ayant combattu dans le camp français, nés hors de la France actuelle, par pays de naissance actuel.</p>
+  <div class="barres" id="etrangers"></div>
+</div>
+
+<h2 class="partie">Destins</h2>
+
+<div class="graphique">
+  <h2>Généraux tués, guerre par guerre</h2>
+  <p class="sous">Part des généraux et maréchaux d'une guerre morts au combat ou de leurs blessures pendant cette guerre.</p>
+  <div class="barres" id="mortalite-guerres"></div>
+</div>
+
+<div class="graphique">
+  <h2>Années de décès</h2>
+  <p class="sous">Militaires par période de cinq ans de leur décès, selon le type de décès.</p>
+  <div class="legende-graph" id="legende-deces"></div>
+  <div class="barres" id="deces-periodes"></div>
+</div>
+
+<div class="graphique">
+  <h2>Dynasties militaires</h2>
+  <p class="sous">Militaires de la base reliés entre eux par un lien de parenté Wikidata (frères, pères et fils, beaux-frères…).</p>
+  <div class="familles" id="familles"></div>
+</div>
+
+<h2 class="partie">Titres et distinctions</h2>
+
+<div class="graphique">
+  <h2>Titres de noblesse</h2>
+  <p class="sous">Première attribution de chaque titre, par année (titres d'Empire, puis de la Restauration).</p>
+  <div class="legende-graph" id="legende-titres"></div>
+  <div class="barres" id="titres"></div>
+</div>
+
+<div class="graphique">
+  <h2>Légion d'honneur</h2>
+  <p class="sous">Nominations et promotions par année, selon le grade (du plus bas, en clair, au plus haut, en foncé).</p>
+  <div class="legende-graph" id="legende-legion"></div>
+  <div class="barres" id="legion"></div>
+</div>
+</div>
+<div id="infobulle" class="infobulle" role="tooltip" hidden></div>
+{% endblock %}
+
+{% block scripts %}
+{{ donnees_militaires|json_script:"donnees-militaires" }}
+<script src="{% static_v 'batailles/stats_outils.js' %}"></script>
+<script src="{% static_v 'batailles/statistiques_militaires.js' %}"></script>
+{% endblock %}
