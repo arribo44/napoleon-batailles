@@ -1,0 +1,17 @@
+.venv/
+__pycache__/
+*.pyc
+db.sqlite3
+staticfiles/
+dist/
+build/
+*.egg-info/
+graphe.kuzu*
+# Sauvegardes de la base et journaux d'exécution (propres à la machine)
+sauvegardes/
+*.log
+batch/sorties/
+batch/batch.pid
+# Clé secrète Django de développement (générée au premier lancement) et variables locales
+.secret_key
+.env

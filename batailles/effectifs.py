@@ -1,0 +1,143 @@
+"""Extraction des chiffres « Forces en présence » et « Pertes » des infobox.
+
+Le texte est découpé en segments, un par nombre (ou fourchette de nombres) ; la catégorie
+est donnée par les mots qui suivent le nombre (« 11 500 prisonniers 180 canons » -> deux
+segments), sinon par ceux qui le précèdent (« Tués : 1 200 »), sinon par défaut selon la
+section (forces -> hommes ; pertes -> pertes sans détail, à vérifier).
+
+Exemples :
+  « 75 000 »                         -> hommes 75 000
+  « 41 000 hommes en renfort »       -> renforts 41 000
+  « 10 000 – 12 000 morts »          -> morts 10 000 à 12 000
+  « 13 000 morts ou blessés »        -> morts ou blessés 13 000
+  « 45 à 50 drapeaux »               -> drapeaux 45 à 50
+"""
+
+import re
+
+from django.db import transaction
+
+from .models import Bataille, Effectif
+
+C = Effectif.Categorie
+S = Effectif.Section
+
+_ESP = r"[   .]"
+_NOMBRE = r"\d{1,3}(?:" + _ESP + r"\d{3})+|\d+"
+# Nombre ou fourchette ; on exclut les ordinaux (« 6e corps », « 1re division »)
+RE_VALEUR = re.compile(
+    r"(?<![\w,])(" + _NOMBRE + r")(?:\s*(?:–|—|-|à|/)\s*(" + _NOMBRE + r"))?(?!\d)(?!\s?(?:e|er|re|ème|eme)\b)"
+)
+
+# (motif, catégorie) — en cas d'égalité de position, le motif le plus long gagne
+MOTS = [
+    # « morts, blessés ou prisonniers » : un total qui inclut les prisonniers
+    (r"(?:morts|tués),?\s*blessés,?\s*(?:ou|et)\s*(?:prisonniers|disparus)", C.PERTES),
+    (r"(?:morts|tués)\s*(?:,|ou|et)\s*blessés|hors de combat|tués/blessés|morts/blessés", C.MORTS_BLESSES),
+    (r"morts?|tués?|décédés?", C.MORTS),
+    (r"blessés?", C.BLESSES),
+    (r"prisonniers?|capturés?|faits prisonniers", C.PRISONNIERS),
+    (r"disparus?", C.DISPARUS),
+    (r"canons?|pièces(?: d'artillerie)?|bouches à feu", C.CANONS),
+    (r"drapeaux?|étendards?|aigles?", C.DRAPEAUX),
+    (r"navires?|vaisseaux?|frégates?", C.NAVIRES),
+    (r"hommes|soldats|combattants|fantassins|cavaliers|sabres|baïonnettes|militaires", C.HOMMES),
+    (r"pertes?", C.PERTES),
+]
+RE_MOTS = [(re.compile(r"\b(?:" + m + r")\b", re.IGNORECASE), c) for m, c in MOTS]
+RE_RENFORT = re.compile(r"renforts?|réserves?|non[- ]engagés?|non engagés?|arrivés? (?:en fin|tardivement)", re.IGNORECASE)
+RE_APPROX = re.compile(r"environ|~|≈|plus de|près de|moins de|au moins|quelque|approximativement|\?", re.IGNORECASE)
+RE_SOUS_ENSEMBLE = re.compile(r"\bdont\s*$", re.IGNORECASE)
+
+
+def _entier(texte):
+    return int(re.sub(r"\D", "", texte))
+
+
+def _categorie(texte):
+    """Première catégorie citée dans le texte (la plus longue en cas d'égalité)."""
+    trouves = []
+    for motif, cat in RE_MOTS:
+        m = motif.search(texte)
+        if m:
+            trouves.append((m.start(), -(m.end() - m.start()), cat))
+    return min(trouves)[2] if trouves else None
+
+
+def analyser(texte, section):
+    """Texte d'une section d'infobox (un camp) -> [dict(categorie, min, max, approximatif, a_verifier, texte)]."""
+    resultat = []
+    for ligne in (l.strip() for l in (texte or "").split("\n")):
+        if not ligne:
+            continue
+        valeurs = list(RE_VALEUR.finditer(ligne))
+        for i, m in enumerate(valeurs):
+            debut_suivant = valeurs[i + 1].start() if i + 1 < len(valeurs) else len(ligne)
+            fin_precedent = valeurs[i - 1].end() if i else 0
+            apres, avant = ligne[m.end():debut_suivant], ligne[fin_precedent:m.start()]
+            if RE_SOUS_ENSEMBLE.search(avant):  # « dont 10 000 cavaliers » : déjà compté dans le total
+                continue
+            vmin = _entier(m.group(1))
+            vmax = _entier(m.group(2)) if m.group(2) else vmin
+            if vmax < vmin:  # « 12 000 – 10 000 »
+                vmin, vmax = vmax, vmin
+            cat = _categorie(apres) or _categorie(avant)
+            a_verifier = False
+            if cat is None:
+                # Nombre seul : une année (« chiffres de 1806 ») ou une valeur sans unité
+                if not m.group(2) and 1700 <= vmin <= 1899 and not re.search(_ESP, m.group(1)):
+                    continue
+                cat = C.HOMMES if section == S.FORCES else C.PERTES
+                a_verifier = section == S.PERTES or bool(apres.strip(" .;,()"))
+            # Selon la section, un même mot change de sens
+            if section == S.FORCES and cat in (C.HOMMES, C.PERTES) and RE_RENFORT.search(ligne):
+                cat = C.RENFORTS
+            if section == S.PERTES and cat == C.CANONS:
+                cat = C.CANONS_PERDUS
+            if section == S.PERTES and cat == C.HOMMES:
+                cat, a_verifier = C.PERTES, True
+            resultat.append({
+                "categorie": cat, "valeur_min": vmin, "valeur_max": vmax,
+                "approximatif": bool(RE_APPROX.search(avant + apres)),
+                "a_verifier": a_verifier, "texte": ligne[:500],
+            })
+    # Une même catégorie citée deux fois dans un camp (deux estimations ?) : à vérifier
+    vues = {}
+    for r in resultat:
+        vues.setdefault(r["categorie"], []).append(r)
+    for groupe in vues.values():
+        if len(groupe) > 1 and groupe[0]["categorie"] not in (C.HOMMES,):
+            for r in groupe:
+                r["a_verifier"] = True
+    return resultat
+
+
+RE_FRANCE = re.compile(r"fran[cç]ais|france|république française|empire français", re.IGNORECASE)
+
+
+def camp_francais(bataille):
+    """Index du camp dont les belligérants sont la France (None si ambigu)."""
+    trouves = [i for i, camp in enumerate(bataille.camps, 1) if RE_FRANCE.search(camp.get("belligérants", ""))]
+    return trouves[0] if len(trouves) == 1 else None
+
+
+SECTIONS = {"forces en présence": S.FORCES, "forces": S.FORCES, "pertes": S.PERTES}
+
+
+def remplir_effectifs(bataille):
+    """(Re)calcule les effectifs d'une bataille à partir du texte stocké (aucun appel réseau)."""
+    lignes = []
+    for i, camp in enumerate(bataille.camps, 1):
+        for cle, section in SECTIONS.items():
+            for r in analyser(camp.get(cle, ""), section):
+                lignes.append(Effectif(bataille=bataille, camp=i, section=section, **r))
+    with transaction.atomic():
+        bataille.effectifs.all().delete()
+        Effectif.objects.bulk_create(lignes)
+        bataille.camp_francais = camp_francais(bataille)
+        bataille.save(update_fields=["camp_francais"])
+    return lignes
+
+
+def remplir_tout():
+    return {b.nom: len(remplir_effectifs(b)) for b in Bataille.objects.all()}

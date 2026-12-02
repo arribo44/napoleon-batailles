@@ -1,0 +1,315 @@
+"""Alimentation complète de la base, en traitements unitaires (remplace batch/lancer.sh).
+
+Chaque traitement porte sur UNE chose (une bataille, un militaire, une guerre) et lance UNE commande
+Django dans un sous-processus. Son code retour est testé : 0 → OK, sinon KO (1 = erreur signalée par la
+commande, 124 = délai dépassé). Tout est journalisé par batailles/journalisation.py (module logging) :
+batch/journal.log (une ligne par lancement) et batch/sorties/<étape>.log (sorties détaillées).
+"""
+
+import os
+import signal
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+from django.conf import settings
+from django.core.management.base import BaseCommand, CommandError
+from django.db.models import F
+
+from batailles.journalisation import Journal, derniers_statuts
+from batailles.models import Bataille, Militaire
+
+DOSSIER = Path(settings.BASE_DIR) / "batch"
+FICHIER_PID = DOSSIER / "batch.pid"
+DELAI_MAX = 3600  # secondes avant d'abandonner un traitement (KO, code 124)
+
+# Guerres du second lot, dans l'ordre chronologique : (QID Wikidata, nom) ; titres dans batch/listes/<QID>.txt
+GUERRES_IMPORT = [
+    ("Q689128", "Révolution haïtienne"),
+    ("Q249232", "Troisième Coalition"),
+    ("Q605977", "Quatrième Coalition"),
+    ("Q152499", "Guerre d'indépendance espagnole"),
+    ("Q684324", "Cinquième Coalition"),
+    ("Q179250", "Campagne de Russie"),
+    ("Q138107", "Sixième Coalition"),
+    ("Q2724511", "Septième Coalition"),
+]
+# Guerres dont on importe les traités (les deux premières coalitions en plus)
+GUERRES_TRAITES = ["Q18817", "Q26749", "Q689128", "Q249232", "Q605977", "Q152499", "Q684324", "Q179250",
+                   "Q138107", "Q2724511"]
+
+ETAPES = {
+    "import": "importer les batailles du second lot, une par une, rattachées à leur guerre",
+    "resumes": "courte description (1er paragraphe Wikipédia) des batailles qui n'en ont pas",
+    "relier-batailles": "article de chaque bataille (et ordres de bataille) : relier les militaires cités",
+    "relier-militaires": "article de chaque militaire : le relier aux batailles qu'il cite",
+    "traites": "traités, paix et armistices, guerre par guerre",
+    "graphe": "reconstruire le graphe Réseau (Kùzu)",
+    "entourage": "chronologie + lieux + entourage de chaque militaire qui n'en a pas",
+    "fiches": "décès, descendance, liens de parenté de chaque militaire qui n'en a pas",
+    "liens-personnes": "liens Wikidata entre personnes de la base (traitement global, une fois)",
+    "graphe-final": "reconstruire le graphe Réseau avec tout ce qui précède",
+}
+# Commandes lourdes : on attend qu'aucune ne tourne déjà avant de commencer
+COMMANDES_LOURDES = ("importer_batailles", "relier_batailles", "construire_chronologie", "completer_fiches",
+                     "importer_traites", "completer_resumes")
+
+
+class Arret(Exception):
+    """Signal d'arrêt reçu (SIGTERM, SIGINT)."""
+
+
+def _arreter(signum, frame):
+    raise Arret(signal.Signals(signum).name)
+
+
+class Command(BaseCommand):
+    help = ("Chaîne complète d'alimentation, en traitements unitaires journalisés (batch/journal.log). "
+            "Étapes : " + " ; ".join(f"{k} : {v}" for k, v in ETAPES.items()))
+
+    def add_arguments(self, parser):
+        parser.add_argument("etapes", nargs="*", metavar="étape",
+                            help="Étapes à lancer, dans l'ordre donné (défaut : toutes) : " + ", ".join(ETAPES))
+        parser.add_argument("--arriere-plan", action="store_true",
+                            help="Se détacher du terminal et continuer en arrière-plan (journal seulement)")
+        parser.add_argument("--arreter", action="store_true", help="Arrêter le batch qui tourne en arrière-plan")
+        parser.add_argument("--bilan", action="store_true", help="OK / DÉJÀ / KO par étape, et liste des KO")
+        parser.add_argument("--silencieux", action="store_true", help="Ne pas recopier le journal à l'écran")
+
+    # ------------------------------------------------------------------ point d'entrée
+
+    def handle(self, *args, etapes, arriere_plan, arreter, bilan, silencieux, **opts):
+        inconnues = [e for e in etapes if e not in ETAPES]
+        if inconnues:
+            raise CommandError(f"Étape(s) inconnue(s) : {', '.join(inconnues)} (possibles : {', '.join(ETAPES)})")
+        if bilan:
+            return self.afficher_bilan()
+        if arreter:
+            return self.arreter_batch()
+        if arriere_plan:
+            return self.detacher(etapes)
+
+        self.journal = Journal(DOSSIER, console=not silencieux)
+        FICHIER_PID.write_text(str(os.getpid()))
+        signal.signal(signal.SIGTERM, _arreter)
+        signal.signal(signal.SIGINT, _arreter)
+        try:
+            self.attendre_les_autres()
+            for e in etapes or list(ETAPES):
+                getattr(self, "etape_" + e.replace("-", "_"))()
+        except Arret:
+            self.stdout.write("Arrêt demandé.")
+        except Exception as exc:
+            # Erreur du batch lui-même (pas d'un traitement) : notée au journal, trace dans sorties/batch.log
+            self.journal.noter("ERREUR", "batch", f"{type(exc).__name__} : {exc}")
+            self.journal.sortie("batch").exception("Erreur du batch")
+            raise
+        finally:
+            FICHIER_PID.unlink(missing_ok=True)
+            self.journal.fermer()
+        if not silencieux:
+            self.afficher_bilan()
+
+    # ------------------------------------------------------------------ pilotage
+
+    def detacher(self, etapes):
+        """Relance la commande dans une nouvelle session, sans terminal : tout va dans le journal."""
+        if FICHIER_PID.exists() and _vivant(int(FICHIER_PID.read_text())):
+            raise CommandError(f"Un batch tourne déjà (pid {FICHIER_PID.read_text()}) : --arreter pour l'arrêter")
+        p = subprocess.Popen([sys.executable, "manage.py", "batch", *etapes, "--silencieux"],
+                             cwd=settings.BASE_DIR, start_new_session=True,
+                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.stdout.write(f"Batch lancé en arrière-plan (pid {p.pid}).\n"
+                          f"  Suivi : tail -f batch/journal.log   ·   bilan : python manage.py batch --bilan\n"
+                          f"  Arrêt : python manage.py batch --arreter")
+
+    def arreter_batch(self):
+        if not FICHIER_PID.exists():
+            raise CommandError("Aucun batch en cours (pas de batch/batch.pid)")
+        pid = int(FICHIER_PID.read_text())
+        if not _vivant(pid):
+            FICHIER_PID.unlink(missing_ok=True)
+            raise CommandError(f"Le batch (pid {pid}) ne tourne plus")
+        os.kill(pid, signal.SIGTERM)
+        self.stdout.write(f"Arrêt demandé au batch (pid {pid}) : le traitement en cours est noté ARRÊT.")
+
+    def attendre_les_autres(self):
+        """Attend qu'aucune commande lourde ne tourne déjà (lancée à la main, ancien pipeline…)."""
+        while autres := _commandes_lourdes_en_cours():
+            self.stdout.write(f"Un autre traitement tourne encore ({autres[0]}…), attente d'une minute")
+            time.sleep(60)
+
+    # ------------------------------------------------------------------ un traitement
+
+    def lancer(self, etape, cible, *arguments, commande=None):
+        """Lance UN traitement, teste son code retour, l'inscrit au journal. Renvoie le code retour.
+
+        `arguments` : arguments de manage.py ; `commande` : autre ligne de commande complète (tests).
+        """
+        if self.journal.deja_fait(etape, cible):
+            return 0
+        argv = commande or [sys.executable, "manage.py", *arguments]
+        sortie = self.journal.sortie(etape)
+        sortie.info("===== [%s] %s", etape, cible)
+        sortie.info("      %s", " ".join(argv))
+        debut = time.monotonic()
+        try:
+            r = subprocess.run(argv, cwd=settings.BASE_DIR, capture_output=True, text=True, timeout=DELAI_MAX)
+            code, texte = r.returncode, (r.stdout or "") + (r.stderr or "")
+        except subprocess.TimeoutExpired as exc:
+            code = 124
+            texte = _texte(exc.stdout) + _texte(exc.stderr) + f"\nDélai de {DELAI_MAX} s dépassé"
+        except Arret:
+            # subprocess.run a déjà tué le sous-processus en sortant
+            self.journal.noter("ARRÊT", etape, cible, f"{time.monotonic() - debut:.0f}s")
+            raise
+        for ligne in texte.splitlines():
+            sortie.info("%s", ligne)
+        self.journal.noter("OK" if code == 0 else "KO", etape, cible, f"{time.monotonic() - debut:.0f}s", code)
+        return code
+
+    def debut_etape(self, etape, nombre):
+        self.journal.noter("DÉBUT", etape, f"{nombre} traitement(s)")
+
+    def fin_etape(self, etape):
+        self.journal.noter("FIN", etape, self.journal.bilan_etape(etape))
+
+    # ------------------------------------------------------------------ étapes
+
+    def etape_import(self):
+        en_base = set(Bataille.objects.values_list("wikipedia_titre", flat=True))
+        listes = [(qid, nom, _lire_liste(qid)) for qid, nom in GUERRES_IMPORT]
+        self.debut_etape("import", sum(len(t) for _, _, t in listes))
+        for qid, nom, titres in listes:
+            for titre in titres:
+                if self.journal.deja_fait("import", titre):
+                    continue
+                if titre in en_base:  # importée avant ce batch
+                    self.journal.noter("DÉJÀ", "import", titre, "0s")
+                    continue
+                self.lancer("import", titre, "importer_batailles", "-v", "0", "--guerre", qid, titre)
+        self.fin_etape("import")
+
+    def etape_resumes(self):
+        pks = list(Bataille.objects.filter(resume="").order_by("pk").values_list("pk", flat=True))
+        self.debut_etape("resumes", len(pks))
+        for pk in pks:
+            self.lancer("resumes", f"bataille {pk}", "completer_resumes", str(pk))
+        self.fin_etape("resumes")
+
+    def etape_relier_batailles(self):
+        pks = list(Bataille.objects.order_by(F("date_debut").asc(nulls_last=True), "pk").values_list("pk", flat=True))
+        self.debut_etape("relier-batailles", len(pks))
+        for pk in pks:
+            # --militaires sans valeur : aucun article de militaire ici (c'est l'étape suivante)
+            self.lancer("relier-batailles", f"bataille {pk}",
+                        "relier_batailles", "--batailles", str(pk), "--militaires", "--sans-graphe")
+        self.fin_etape("relier-batailles")
+
+    def etape_relier_militaires(self):
+        pks = list(Militaire.objects.order_by("pk").values_list("pk", flat=True))
+        self.debut_etape("relier-militaires", len(pks))
+        for pk in pks:
+            # --batailles sans valeur : aucun article de bataille ici (fait à l'étape précédente)
+            self.lancer("relier-militaires", f"militaire {pk}",
+                        "relier_batailles", "--batailles", "--militaires", str(pk), "--sans-graphe")
+        self.fin_etape("relier-militaires")
+
+    def etape_traites(self):
+        self.debut_etape("traites", len(GUERRES_TRAITES))
+        for qid in GUERRES_TRAITES:
+            self.lancer("traites", f"guerre {qid}", "importer_traites", qid)
+        self.fin_etape("traites")
+
+    def _graphe(self, etape):
+        self.debut_etape(etape, 1)
+        self.journal.oublier(etape, "graphe")  # toujours refait
+        self.lancer(etape, "graphe", "graphe_liens", "--construire")
+        self.fin_etape(etape)
+
+    def etape_graphe(self):
+        self._graphe("graphe")
+
+    def etape_graphe_final(self):
+        self._graphe("graphe-final")
+
+    def etape_entourage(self):
+        pks = list(Militaire.objects.filter(entourage_maj__isnull=True).order_by("pk").values_list("pk", flat=True))
+        self.debut_etape("entourage", len(pks))
+        for pk in pks:
+            self.lancer("entourage", f"militaire {pk}", "construire_chronologie", str(pk), "--entourage")
+        self.fin_etape("entourage")
+
+    def etape_fiches(self):
+        pks = list(Militaire.objects.filter(fiche_maj__isnull=True).order_by("pk").values_list("pk", flat=True))
+        self.debut_etape("fiches", len(pks))
+        for pk in pks:
+            # Sans le graphe ni les liens entre personnes : traitements globaux, faits une fois à la fin
+            self.lancer("fiches", f"militaire {pk}",
+                        "completer_fiches", str(pk), "--sans-graphe", "--sans-liens-personnes")
+        self.fin_etape("fiches")
+
+    def etape_liens_personnes(self):
+        self.debut_etape("liens-personnes", 1)
+        self.journal.oublier("liens-personnes", "global")  # toujours refait
+        self.lancer("liens-personnes", "global", "completer_fiches", "--liens-personnes", "--sans-graphe")
+        self.fin_etape("liens-personnes")
+
+    # ------------------------------------------------------------------ bilan
+
+    def afficher_bilan(self):
+        statuts = derniers_statuts(DOSSIER / "journal.log")
+        if not statuts:
+            self.stdout.write("Aucun traitement dans le journal.")
+            return
+        self.stdout.write(f"Bilan de {DOSSIER / 'journal.log'} (dernier statut de chaque traitement)")
+        for etape in [e for e in ETAPES if any(k[0] == e for k in statuts)]:
+            n = {"OK": 0, "DÉJÀ": 0, "KO": 0}
+            ko = []
+            for (e, cible), s in statuts.items():
+                if e == etape:
+                    n[s] += 1
+                    if s == "KO":
+                        ko.append(cible)
+            self.stdout.write(f"  {etape:18} {n['OK']:5} OK  {n['DÉJÀ']:5} DÉJÀ  {n['KO']:5} KO")
+            for cible in ko:
+                self.stdout.write(self.style.ERROR(f"      KO : {cible}"))
+
+
+# ---------------------------------------------------------------------- outils
+
+def _texte(b):
+    if b is None:
+        return ""
+    return b.decode("utf-8", "replace") if isinstance(b, bytes) else b
+
+
+def _lire_liste(qid):
+    chemin = DOSSIER / "listes" / f"{qid}.txt"
+    return [t.strip() for t in chemin.read_text(encoding="utf-8").splitlines() if t.strip()]
+
+
+def _vivant(pid):
+    try:
+        os.kill(pid, 0)
+        return True
+    except (ProcessLookupError, PermissionError):
+        return False
+
+
+def _commandes_lourdes_en_cours():
+    """Lignes de commande des commandes lourdes qui tournent (hors ce processus), lues dans /proc."""
+    trouvees = []
+    for d in Path("/proc").iterdir():
+        if not d.name.isdigit() or int(d.name) == os.getpid():
+            continue
+        try:
+            argv = (d / "cmdline").read_bytes().decode("utf-8", "replace").split("\0")
+        except OSError:
+            continue
+        # Un vrai processus python … manage.py <commande lourde> (pas un shell qui contient ce texte)
+        if (len(argv) >= 3 and "python" in Path(argv[0]).name and argv[1].endswith("manage.py")
+                and argv[2] in COMMANDES_LOURDES):
+            trouvees.append(" ".join(argv[1:3]))
+    return trouvees

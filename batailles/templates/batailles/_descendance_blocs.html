@@ -1,0 +1,5 @@
+{% for b in blocs %}{% if b.type == "p" %}<p>{% include "batailles/_segments.html" with segs=b.segments %}</p>
+{% elif b.type == "liste" %}{% include "batailles/_descendance_items.html" with items=b.items %}
+{% elif b.type == "cadre" %}<details class="cadre-descendance" open><summary>{% include "batailles/_segments.html" with segs=b.titre %}</summary>
+{% include "batailles/_descendance_blocs.html" with blocs=b.blocs %}</details>
+{% endif %}{% endfor %}

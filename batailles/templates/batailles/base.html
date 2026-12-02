@@ -1,0 +1,30 @@
+{% load static versions %}<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block titre %}Guerres napoléoniennes{% endblock %}</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+  <link rel="stylesheet" href="{% static_v 'batailles/style.css' %}">
+</head>
+<body class="{% block classe_page %}{% endblock %}">
+<header>
+  <a class="titre" href="{% url 'accueil' %}">⚜ Guerres napoléoniennes</a>
+  <a href="{% url 'accueil' %}">Batailles</a>
+  <a href="{% url 'traites' %}">Traités</a>
+  <a href="{% url 'militaires' %}">Militaires</a>
+  <a href="{% url 'militaires' %}?categorie=marechal">Maréchaux</a>
+  <a href="{% url 'souverains' %}">Souverains</a>
+  <a href="{% url 'reseau' %}">Réseau</a>
+  <a href="{% url 'statistiques' %}">Statistiques</a>
+  <a href="{% url 'admin:index' %}">Admin</a>
+</header>
+<main>{% block contenu %}{% endblock %}</main>
+<footer>Données : Wikipédia (infobox) et Wikidata, CC BY-SA / CC0. Images : Wikimedia Commons.</footer>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="{% static_v 'batailles/liens.js' %}"></script>
+{# Données JSON et scripts propres à la page : avant carte.js, qui lit les données des cartes #}
+{% block scripts %}{% endblock %}
+{% if points is not None %}{{ points|json_script:"points" }}<script src="{% static_v 'batailles/carte.js' %}"></script>{% endif %}
+</body>
+</html>

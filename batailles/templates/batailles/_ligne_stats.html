@@ -1,0 +1,11 @@
+{% load stats %}<tr class="{{ cote }}{% if premiere %} debut-bataille{% endif %}">
+  <td>{% if premiere %}<a href="{{ l.url }}">{{ l.nom }}</a> <small>{{ l.annee }}</small>{% endif %}</td>
+  <td><i class="cle {{ cote }}"></i> {{ libelle }}{% if camp.belligerants %}<br><small>{{ camp.belligerants|truncatechars:40 }}</small>{% endif %}</td>
+  {% if camp %}
+  <td class="nb">{{ camp.hommes|valeur }}</td><td class="nb">{{ camp.renforts|valeur }}</td><td class="nb">{{ camp.canons|valeur }}</td>
+  <td class="nb">{{ camp.morts|valeur }}</td><td class="nb">{{ camp.blesses|valeur }}</td><td class="nb">{{ camp.morts_blesses|valeur }}</td>
+  <td class="nb">{{ camp.disparus|valeur }}</td><td class="nb">{{ camp.prisonniers|valeur }}</td>
+  <td class="nb"><b>{{ camp.pertes|valeur }}</b>{% if camp.incomplet %}&nbsp;*{% endif %}</td>
+  <td class="nb">{{ camp.taux|taux }}</td>
+  {% else %}<td colspan="10" class="sous">Pas de données</td>{% endif %}
+</tr>

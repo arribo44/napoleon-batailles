@@ -1,0 +1,145 @@
+{% extends "batailles/base.html" %}
+{% load static versions %}
+{% block classe_page %}{% if centre %}page-reseau{% endif %}{% endblock %}
+{% block titre %}{% if centre %}Réseau de {{ centre.nom }}{% else %}Réseau{% endif %}{% endblock %}
+{% block contenu %}
+{% if centre %}
+<div class="reseau-ecran">
+  <section class="reseau-panneau">
+    <h1>Réseau de {% if centre.militaire %}<a href="{% url 'militaire_detail' centre.militaire %}">{{ centre.nom }}</a>{% else %}{{ centre.nom }}{% endif %}</h1>
+    <p class="sous">{{ centre.description|default:centre.categorie }}</p>
+
+    <form class="reseau-controles" method="get" id="reseau-form">
+      <input type="hidden" name="personne" value="{{ centre.id }}">
+      <fieldset>
+        <legend>Autre personne</legend>
+        <input type="search" id="changer" list="liste-noms" placeholder="Nom…" autocomplete="off">
+        <a class="reseau-retour" href="{% url 'reseau' %}">Liste</a>
+      </fieldset>
+      <fieldset class="segment" aria-label="Profondeur">
+        <legend>Profondeur</legend>
+        {% for d in "123" %}
+          <label><input type="radio" name="profondeur" value="{{ d }}" {% if d|add:0 == profondeur %}checked{% endif %}><span>+{{ d }}</span></label>
+        {% endfor %}
+      </fieldset>
+      <fieldset class="types-liens">
+        <legend>Liens</legend>
+        {% for t, lib in types_choix %}
+          <label class="type-lien {{ t }}"><input type="checkbox" name="type" value="{{ t }}" {% if t in types %}checked{% endif %}><i></i>{{ lib }}</label>
+        {% endfor %}
+      </fieldset>
+      <noscript><button>Afficher</button></noscript>
+    </form>
+
+    <p class="reseau-compte">
+      {{ nb_personnes }} personne{{ nb_personnes|pluralize }}{% if nb_batailles %} et {{ nb_batailles }} bataille{{ nb_batailles|pluralize }}{% endif %} reliée{{ nb_personnes|add:nb_batailles|pluralize }}.
+      {% if profondeur == 3 and "bataille" in types %}<span class="muet">Avec les batailles, la profondeur 3 couvre presque toute la base.</span>{% endif %}
+      {% if not types %}<b>Cochez au moins un type de lien.</b>{% endif %}
+    </p>
+
+    <div id="fiche" class="reseau-fiche"><p class="muet">Cliquez sur une personne ou une bataille du graphe.<br>Double-cliquez pour afficher son réseau.</p></div>
+
+    <h2>Détail par niveau</h2>
+    {% for niveau in niveaux %}
+      <details class="reseau-detail" {% if forloop.first %}open{% endif %}>
+        <summary>+{{ niveau.profondeur }} : {{ niveau.personnes|length }} personne{{ niveau.personnes|length|pluralize }}{% if niveau.batailles %}, {{ niveau.batailles|length }} bataille{{ niveau.batailles|length|pluralize }}{% endif %}</summary>
+        {% if niveau.batailles %}<p>{% for b in niveau.batailles %}<a class="badge" href="{% url 'bataille_detail' b.pk %}">{{ b.nom }} · {{ b.date|slice:":4" }}</a>{% endfor %}</p>{% endif %}
+        <ul class="reseau-liste">
+          {% for n in niveau.personnes %}
+            <li><a href="#" data-noeud="{{ n.id }}">{{ n.nom }}</a>
+              <small>{{ n.raisons|join:" · " }}</small></li>
+          {% endfor %}
+        </ul>
+      </details>
+    {% empty %}
+      <p class="muet">Aucun lien de ce type pour cette personne.</p>
+    {% endfor %}
+    <p class="muet reseau-maj">Graphe construit le {{ construit_le|date:"j F Y à H:i" }}. Après un import : <code>python manage.py graphe_liens --construire</code>.</p>
+  </section>
+  <div id="graphe" data-recentrer="1"></div>
+</div>
+<datalist id="liste-noms">{% for p in personnes %}<option value="{{ p.nom }}" data-id="{{ p.id }}">{% endfor %}</datalist>
+{% else %}
+  <h1>Réseau</h1>
+  <p class="sous">Les liens d'une personne : famille (père, sœur cadette, beau-frère, belle-mère…), mariages, liens professionnels (dame de compagnie, aide de camp…), batailles communes et commandement (« sous les ordres de »), jusqu'à trois niveaux.</p>
+  {% if inconnue %}<p><b>Personne introuvable : {{ inconnue }}</b></p>{% endif %}
+  {% if personnes %}
+  <form class="filtres" onsubmit="return false">
+    <input type="search" id="filtre-personnes" placeholder="Nom…" autofocus>
+    <label><input type="checkbox" id="filtre-famille"> avec famille, mariage ou lien professionnel</label>
+  </form>
+  <p class="sous"><span id="nb-personnes">{{ personnes|length }} personne{{ personnes|length|pluralize }}</span>
+    sur {{ nb_graphe }} dans le graphe{% if user.is_staff %} · <a href="{% url 'admin:batailles_militaire_changelist' %}?dans_reseau__exact=1">modifier la liste</a>{% endif %}</p>
+  <table class="table-reseau" id="table-personnes">
+    <thead><tr>
+      <th data-tri="nom">Personne</th>
+      <th data-tri="famille" class="nb">Famille</th>
+      <th data-tri="mariage" class="nb">Mariages</th>
+      <th data-tri="professionnel" class="nb">Liens pro.</th>
+      <th data-tri="bataille" class="nb">Batailles</th>
+      <th data-tri="commandement" class="nb">Commandement</th>
+    </tr></thead>
+    <tbody>
+    {% for p in personnes %}
+      <tr data-nom="{{ p.nom|lower }}" data-famille="{{ p.famille }}" data-mariage="{{ p.mariage }}" data-professionnel="{{ p.professionnel }}" data-bataille="{{ p.bataille }}" data-commandement="{{ p.commandement }}">
+        <td><a href="?personne={{ p.id|urlencode }}">{% if p.image %}<img src="{{ p.image }}?width=60" alt="" loading="lazy">{% else %}<span class="sans-image">👤</span>{% endif %}{{ p.nom }}</a>
+          <small>{{ p.description|default:p.categorie }}</small></td>
+        <td class="nb">{{ p.famille|default:"" }}</td>
+        <td class="nb">{{ p.mariage|default:"" }}</td>
+        <td class="nb">{{ p.professionnel|default:"" }}</td>
+        <td class="nb">{{ p.bataille|default:"" }}</td>
+        <td class="nb">{{ p.commandement|default:"" }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p>Aucune personne n'est encore choisie pour cette liste. Dans l'admin, cochez « dans la liste Réseau » sur les
+    <a href="{% url 'admin:batailles_militaire_changelist' %}">militaires</a> ou les
+    <a href="{% url 'admin:batailles_personne_changelist' %}">personnes</a> à afficher.</p>
+  {% endif %}
+  <p class="muet reseau-maj">Graphe construit le {{ construit_le|date:"j F Y à H:i" }} à partir de la base. Après un import : <code>python manage.py graphe_liens --construire</code>.</p>
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+{% if centre %}
+  {{ resultat|json_script:"reseau-donnees" }}
+  <script src="https://unpkg.com/vis-network@9.1.9/standalone/umd/vis-network.min.js"></script>
+  <script src="{% static_v 'batailles/reseau.js' %}"></script>
+  <script>
+    // Profondeur et types : nouveau calcul côté serveur (le parcours dépend des liens suivis)
+    const form = document.getElementById("reseau-form");
+    form.addEventListener("change", ev => { if (ev.target.id !== "changer") form.submit(); });
+    const ids = Object.fromEntries([...document.querySelectorAll("#liste-noms option")].map(o => [o.value, o.dataset.id]));
+    document.getElementById("changer").addEventListener("change", ev => {
+      const id = ids[ev.target.value];
+      if (id) { form.personne.value = id; form.submit(); }
+    });
+  </script>
+{% elif personnes %}
+  <script>
+    // Filtre et tri de la liste
+    const lignes = [...document.querySelectorAll("#table-personnes tbody tr")];
+    const filtre = document.getElementById("filtre-personnes"), famille = document.getElementById("filtre-famille");
+    function filtrer() {
+      const q = filtre.value.trim().toLowerCase();
+      let n = 0;
+      lignes.forEach(tr => {
+        const ok = tr.dataset.nom.includes(q) && (!famille.checked || +tr.dataset.famille + +tr.dataset.mariage + +tr.dataset.professionnel > 0);
+        tr.hidden = !ok; n += ok;
+      });
+      document.getElementById("nb-personnes").textContent = `${n} personne${n > 1 ? "s" : ""}`;
+    }
+    filtre.addEventListener("input", filtrer);
+    famille.addEventListener("change", filtrer);
+    document.querySelectorAll("#table-personnes th[data-tri]").forEach(th => th.addEventListener("click", () => {
+      const cle = th.dataset.tri, tbody = th.closest("table").tBodies[0];
+      const tri = cle === "nom" ? (a, b) => a.dataset.nom.localeCompare(b.dataset.nom)
+                                : (a, b) => b.dataset[cle] - a.dataset[cle] || a.dataset.nom.localeCompare(b.dataset.nom);
+      lignes.sort(tri).forEach(tr => tbody.append(tr));
+      document.querySelectorAll("#table-personnes th").forEach(x => x.classList.toggle("trie", x === th));
+    }));
+  </script>
+{% endif %}
+{% endblock %}

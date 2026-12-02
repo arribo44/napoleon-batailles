@@ -1,0 +1,23 @@
+{% extends "batailles/base.html" %}
+{% load guerres %}
+{% block contenu %}
+<h1>Les batailles de Napoléon Ier</h1>
+<p class="sous">{{ batailles|length }} bataille{{ batailles|length|pluralize }} par ordre chronologique, {{ nb_militaires }} militaires référencés</p>
+<form class="filtres" method="get">
+  <select name="guerre" onchange="this.form.submit()">
+    <option value="">Toutes les guerres</option>
+    {% for g in guerres %}<option value="{{ g.pk }}" {% if g.pk|stringformat:"s" == guerre %}selected{% endif %}>{{ g.nom }} ({{ g.nb }})</option>{% endfor %}
+    {% if nb_sans_guerre %}<option value="aucune" {% if guerre == "aucune" %}selected{% endif %}>Sans guerre ({{ nb_sans_guerre }})</option>{% endif %}
+  </select>
+  <noscript><button type="submit">Filtrer</button></noscript>
+</form>
+<div id="carte" class="carte" data-points="points" data-legende-guerres="1"></div>
+<table>
+  <tr><th>Date</th><th>Bataille</th><th>Guerre</th><th>Issue</th><th>Militaires</th></tr>
+  {% for b in batailles %}
+  <tr><td>{{ b.date_debut|date:"j F Y" }}</td><td><a href="{{ b.get_absolute_url }}">{{ b.nom }}</a>{% if b.resume %}<br><small class="resume" title="{{ b.resume }}">{{ b.resume|truncatechars:220 }}</small>{% endif %}</td>
+      <td class="guerre">{% if b.guerre %}{% pastille b.guerre %}{{ b.guerre }}{% endif %}</td><td>{{ b.issue|linebreaksbr|truncatewords_html:6 }}</td><td>{{ b.nb }}</td></tr>
+  {% empty %}<tr><td colspan="5">{% if guerre %}Aucune bataille pour cette guerre.{% else %}Aucune bataille. Lancez <code>python manage.py importer_batailles</code>.{% endif %}</td></tr>
+  {% endfor %}
+</table>
+{% endblock %}

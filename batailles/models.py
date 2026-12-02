@@ -1,0 +1,436 @@
+from django.db import models
+from django.urls import reverse
+
+
+class Guerre(models.Model):
+    """Guerre ou coalition (ex. Troisième Coalition)."""
+
+    nom = models.CharField(max_length=255)
+    wikidata_id = models.CharField(max_length=20, unique=True, null=True, blank=True)
+    wikipedia_titre = models.CharField(max_length=255, blank=True)
+
+    class Meta:
+        ordering = ["nom"]
+
+    def __str__(self):
+        return self.nom
+
+
+class Bataille(models.Model):
+    nom = models.CharField(max_length=255)
+    wikidata_id = models.CharField(max_length=20, unique=True)
+    wikipedia_titre = models.CharField(max_length=255, unique=True)
+    guerre = models.ForeignKey(
+        Guerre, null=True, blank=True, on_delete=models.SET_NULL, related_name="batailles"
+    )
+    date_debut = models.DateField(null=True, blank=True)
+    date_fin = models.DateField(null=True, blank=True)
+    lieu = models.CharField(max_length=500, blank=True)
+    latitude = models.FloatField(null=True, blank=True)
+    longitude = models.FloatField(null=True, blank=True)
+    issue = models.TextField(blank=True)
+    # Premier paragraphe de l'introduction de l'article Wikipédia (courte description)
+    resume = models.TextField(blank=True, default="", db_default="")
+    image_url = models.URLField(max_length=1000, blank=True)
+    legende_image = models.TextField(blank=True)
+    # Contenu de l'infobox par camp : [{"belligerants": ..., "commandants": ..., "forces": ..., "pertes": ...}, ...]
+    camps = models.JSONField(default=list, blank=True)
+    # Index (1, 2…) du camp français dans l'infobox, pour les statistiques France / adversaires
+    camp_francais = models.PositiveSmallIntegerField(null=True, blank=True)
+    # Toutes les lignes de l'infobox telles quelles (traçabilité / champs futurs)
+    infobox = models.JSONField(default=dict, blank=True)
+    date_import = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["date_debut", "nom"]
+
+    def __str__(self):
+        return self.nom
+
+    def get_absolute_url(self):
+        return reverse("bataille_detail", args=[self.pk])
+
+    @property
+    def wikipedia_url(self):
+        return "https://fr.wikipedia.org/wiki/" + self.wikipedia_titre.replace(" ", "_")
+
+    @property
+    def a_coordonnees(self):
+        return self.latitude is not None and self.longitude is not None
+
+
+class Effectif(models.Model):
+    """Chiffre extrait des sections « Forces en présence » et « Pertes » de l'infobox.
+
+    « 10 000 – 12 000 morts » -> catégorie « morts », min 10 000, max 12 000.
+    """
+
+    class Categorie(models.TextChoices):
+        HOMMES = "hommes", "Hommes engagés"
+        RENFORTS = "renforts", "Renforts / réserves"
+        CANONS = "canons", "Canons"
+        NAVIRES = "navires", "Navires"
+        MORTS = "morts", "Morts"
+        BLESSES = "blesses", "Blessés"
+        MORTS_BLESSES = "morts_blesses", "Morts ou blessés"
+        DISPARUS = "disparus", "Disparus"
+        PRISONNIERS = "prisonniers", "Prisonniers"
+        PERTES = "pertes", "Pertes (sans détail)"
+        CANONS_PERDUS = "canons_perdus", "Canons perdus"
+        DRAPEAUX = "drapeaux", "Drapeaux perdus"
+
+    class Section(models.TextChoices):
+        FORCES = "forces", "Forces en présence"
+        PERTES = "pertes", "Pertes"
+
+    bataille = models.ForeignKey(Bataille, on_delete=models.CASCADE, related_name="effectifs")
+    camp = models.PositiveSmallIntegerField()
+    section = models.CharField(max_length=10, choices=Section.choices)
+    categorie = models.CharField(max_length=20, choices=Categorie.choices)
+    valeur_min = models.PositiveIntegerField()
+    valeur_max = models.PositiveIntegerField()
+    approximatif = models.BooleanField(default=False, help_text="« environ », « plus de »…")
+    a_verifier = models.BooleanField(default=False, help_text="Analyse incertaine : à contrôler dans l'admin")
+    texte = models.CharField(max_length=500, help_text="Ligne d'origine de l'infobox")
+
+    class Meta:
+        ordering = ["bataille__date_debut", "camp", "section", "categorie"]
+
+    def __str__(self):
+        valeur = f"{self.valeur_min}" if self.valeur_min == self.valeur_max else f"{self.valeur_min}–{self.valeur_max}"
+        return f"{self.bataille} · camp {self.camp} · {self.get_categorie_display()} : {valeur}"
+
+
+class Militaire(models.Model):
+    class TypeDeces(models.TextChoices):
+        COMBAT = "combat", "Mort au combat ou de ses blessures"
+        EXECUTE = "execute", "Exécuté (fusillé, guillotiné…)"
+        ASSASSINE = "assassine", "Assassiné ou massacré"
+        SUICIDE = "suicide", "Suicide"
+        DUEL = "duel", "Tué en duel"
+        ACCIDENT = "accident", "Accident"
+        NATURELLE = "naturelle", "Maladie ou mort naturelle"
+        INCONNU = "inconnu", "Inconnu"
+
+    class Categorie(models.TextChoices):
+        SOUVERAIN = "souverain", "Souverain"
+        MARECHAL = "marechal", "Maréchal d'Empire"
+        GENERAL = "general", "Général / officier général"
+        AUTRE = "autre", "Autre militaire"
+
+    nom = models.CharField(max_length=255)
+    wikidata_id = models.CharField(max_length=20, unique=True)
+    wikipedia_titre = models.CharField(max_length=255, blank=True)
+    description = models.CharField(max_length=500, blank=True)
+    date_naissance = models.DateField(null=True, blank=True)
+    date_deces = models.DateField(null=True, blank=True)
+    lieu_naissance = models.CharField(max_length=255, blank=True)
+    nationalites = models.JSONField(default=list, blank=True)
+    grades = models.JSONField(default=list, blank=True)
+    est_marechal = models.BooleanField(default=False)
+    categorie = models.CharField(max_length=20, choices=Categorie.choices, default=Categorie.AUTRE)
+    image_url = models.URLField(max_length=1000, blank=True)  # Wikimedia Commons (P18)
+    chronologie_maj = models.DateTimeField("chronologie faite le", null=True, blank=True)
+    entourage_maj = models.DateTimeField(
+        "entourage fait le", null=True, blank=True,
+        help_text="Dernière extraction des lieux et personnes liés (construire_chronologie --entourage)",
+    )
+    dans_reseau = models.BooleanField(
+        "dans la liste Réseau", default=False,
+        help_text="Afficher cette personne dans la liste de la page Réseau",
+    )
+    sexe = models.CharField(max_length=1, blank=True, help_text="M / F (Wikidata P21)")
+    type_deces = models.CharField("type de décès", max_length=20, choices=TypeDeces.choices, blank=True)
+    cause_deces = models.CharField("cause du décès", max_length=255, blank=True,
+                                   help_text="« fusillé », « boulet de canon », « gangrène »…")
+    deces_justification = models.TextField(
+        "justification", blank=True, help_text="Phrase de l'article ou propriété Wikidata qui fonde le type de décès")
+    deces_manuel = models.BooleanField(
+        "décès corrigé à la main", default=False,
+        help_text="Coché : la commande completer_fiches ne modifie plus le type et la cause du décès")
+    descendance = models.JSONField(
+        default=dict, blank=True,
+        help_text="Section « Descendance » (ou « Mariage et descendance »…) de l'article Wikipédia, structurée")
+    fiche_maj = models.DateTimeField("décès et descendance faits le", null=True, blank=True)
+    batailles = models.ManyToManyField(Bataille, through="Participation", related_name="militaires")
+    date_import = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["nom"]
+
+    def __str__(self):
+        return self.nom
+
+    def get_absolute_url(self):
+        return reverse("militaire_detail", args=[self.pk])
+
+    @staticmethod
+    def categorie_depuis(grades, est_souverain=False):
+        bas = [g.lower() for g in grades]
+        if any("maréchal d'empire" in g for g in bas):
+            return Militaire.Categorie.MARECHAL
+        if est_souverain:
+            return Militaire.Categorie.SOUVERAIN
+        # Libellés Wikidata parfois en anglais ou en allemand : « field marshal », « Generalleutnant »…
+        if any(m in g for g in bas for m in ("général", "general", "maréchal", "marshal", "feldmarschall",
+                                             "amiral", "admiral", "feldzeugmeister")):
+            return Militaire.Categorie.GENERAL
+        return Militaire.Categorie.AUTRE
+
+    @property
+    def wikipedia_url(self):
+        if not self.wikipedia_titre:
+            return ""
+        return "https://fr.wikipedia.org/wiki/" + self.wikipedia_titre.replace(" ", "_")
+
+    @property
+    def wikidata_url(self):
+        return "https://www.wikidata.org/wiki/" + self.wikidata_id
+
+
+class Participation(models.Model):
+    class Role(models.TextChoices):
+        COMMANDANT = "commandant", "Commandant (infobox)"
+        PARTICIPANT = "participant", "Participant"
+
+    class Source(models.TextChoices):
+        INFOBOX = "infobox", "Infobox Wikipédia"
+        WIKIDATA = "wikidata", "Wikidata (P607)"
+        ARTICLE_PERSONNE = "article_personne", "Article de la personne"
+        ARTICLE_BATAILLE = "article_bataille", "Article de la bataille"
+
+    militaire = models.ForeignKey(Militaire, on_delete=models.CASCADE, related_name="participations")
+    bataille = models.ForeignKey(Bataille, on_delete=models.CASCADE, related_name="participations")
+    camp = models.PositiveSmallIntegerField(null=True, blank=True, help_text="Index du camp dans l'infobox (1, 2…)")
+    role = models.CharField(max_length=20, choices=Role.choices, default=Role.PARTICIPANT)
+    source = models.CharField(max_length=20, choices=Source.choices)
+    extrait = models.TextField(blank=True, help_text="Phrase ou ligne d'infobox d'où vient le lien (sources « article »)")
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["militaire", "bataille"], name="participation_unique")
+        ]
+        ordering = ["bataille__date_debut"]
+
+    def __str__(self):
+        return f"{self.militaire} @ {self.bataille}"
+
+
+class Evenement(models.Model):
+    """Événement de la chronologie d'un militaire (Wikidata ou texte de l'article Wikipédia)."""
+
+    class Type(models.TextChoices):
+        NAISSANCE = "naissance", "Naissance"
+        DECES = "deces", "Décès"
+        GRADE = "grade", "Grade"
+        FONCTION = "fonction", "Fonction"
+        TITRE = "titre", "Titre / dignité"
+        DISTINCTION = "distinction", "Distinction"
+        CONFLIT = "conflit", "Bataille / conflit"
+        FAMILLE = "famille", "Famille"
+        RECIT = "recit", "Récit (article)"
+
+    class Precision(models.IntegerChoices):  # mêmes valeurs que Wikidata
+        ANNEE = 9, "année"
+        MOIS = 10, "mois"
+        JOUR = 11, "jour"
+
+    militaire = models.ForeignKey(Militaire, on_delete=models.CASCADE, related_name="evenements")
+    date = models.DateField()
+    precision = models.PositiveSmallIntegerField(choices=Precision.choices, default=Precision.JOUR)
+    date_fin = models.DateField(null=True, blank=True)
+    type = models.CharField(max_length=20, choices=Type.choices)
+    titre = models.CharField(max_length=500)
+    texte = models.TextField(blank=True)
+    section = models.CharField(max_length=255, blank=True, help_text="Section de l'article d'où vient la phrase")
+    source = models.CharField(max_length=20, choices=[("wikidata", "Wikidata"), ("wikipedia", "Article Wikipédia")])
+    bataille = models.ForeignKey(Bataille, null=True, blank=True, on_delete=models.SET_NULL, related_name="evenements")
+    # Phrase non datée dans l'article du militaire, datée en suivant un de ses liens
+    date_source = models.CharField(max_length=255, blank=True, help_text="Article lié d'où vient la date")
+    extrait_source = models.TextField(blank=True, help_text="Phrase de l'article lié qui donne la date")
+    lieux = models.ManyToManyField("Lieu", blank=True, related_name="evenements")
+    personnes = models.ManyToManyField("Personne", blank=True, related_name="evenements")
+
+    class Meta:
+        ordering = ["date", "id"]
+        indexes = [models.Index(fields=["militaire", "date"])]
+
+    def __str__(self):
+        return f"{self.date} – {self.titre}"
+
+
+class Lieu(models.Model):
+    nom = models.CharField(max_length=255)
+    wikidata_id = models.CharField(max_length=20, unique=True)
+    wikipedia_titre = models.CharField(max_length=255, blank=True)
+    description = models.CharField(max_length=500, blank=True)
+    type_lieu = models.CharField(max_length=255, blank=True, help_text="Nature (P31) : ville, château…")
+    pays = models.CharField(max_length=255, blank=True)
+    latitude = models.FloatField(null=True, blank=True)
+    longitude = models.FloatField(null=True, blank=True)
+    est_territoire = models.BooleanField(
+        default=False, help_text="Pays, royaume, région… : listé mais pas placé sur la carte"
+    )
+
+    class Meta:
+        ordering = ["nom"]
+        verbose_name_plural = "lieux"
+
+    def __str__(self):
+        return self.nom
+
+    @property
+    def wikipedia_url(self):
+        return "https://fr.wikipedia.org/wiki/" + self.wikipedia_titre.replace(" ", "_") if self.wikipedia_titre else ""
+
+
+class Personne(models.Model):
+    """Personne liée à un militaire (famille, personne citée dans son article)."""
+
+    nom = models.CharField(max_length=255)
+    wikidata_id = models.CharField(max_length=20, unique=True)
+    wikipedia_titre = models.CharField(max_length=255, blank=True)
+    description = models.CharField(max_length=500, blank=True)
+    date_naissance = models.DateField(null=True, blank=True)
+    date_deces = models.DateField(null=True, blank=True)
+    image_url = models.URLField(max_length=1000, blank=True)
+    # Renseigné quand la personne a aussi une fiche Militaire (même QID)
+    militaire = models.OneToOneField(Militaire, null=True, blank=True, on_delete=models.SET_NULL, related_name="personne")
+    sexe = models.CharField(max_length=1, blank=True, help_text="M / F (Wikidata P21)")
+    dans_reseau = models.BooleanField(
+        "dans la liste Réseau", default=False,
+        help_text="Afficher cette personne dans la liste de la page Réseau",
+    )
+
+    class Meta:
+        ordering = ["nom"]
+
+    def __str__(self):
+        return self.nom
+
+    @property
+    def wikipedia_url(self):
+        return "https://fr.wikipedia.org/wiki/" + self.wikipedia_titre.replace(" ", "_") if self.wikipedia_titre else ""
+
+    @property
+    def url(self):
+        return self.militaire.get_absolute_url() if self.militaire_id else self.wikipedia_url
+
+
+class Relation(models.Model):
+    """Lien militaire → personne. Famille : Wikidata ; « citée » : liens de l'article Wikipédia."""
+
+    class Type(models.TextChoices):
+        CONJOINT = "conjoint", "Conjoint"
+        PARENT = "parent", "Parent"
+        ENFANT = "enfant", "Enfant"
+        FRATRIE = "fratrie", "Frère / sœur"
+        PARENTE = "parente", "Autre parent"
+        CITEE = "citee", "Citée dans l'article"
+
+    militaire = models.ForeignKey(Militaire, on_delete=models.CASCADE, related_name="relations")
+    personne = models.ForeignKey(Personne, on_delete=models.CASCADE, related_name="relations")
+    type = models.CharField(max_length=20, choices=Type.choices)
+    lien = models.CharField(max_length=255, blank=True,
+                            help_text="La personne est … du militaire : « sœur cadette », « belle-mère », « aide de camp »")
+    nb_mentions = models.PositiveIntegerField(default=0, help_text="Nombre de phrases de l'article qui la citent")
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["militaire", "personne", "type"], name="relation_unique")]
+        ordering = ["-nb_mentions"]
+
+
+class LieuMilitaire(models.Model):
+    class Type(models.TextChoices):
+        NAISSANCE = "naissance", "Naissance"
+        DECES = "deces", "Décès"
+        RESIDENCE = "residence", "Résidence"
+        CITE = "cite", "Cité dans l'article"
+        EVENEMENT = "evenement", "Lieu d'une bataille ou d'un événement cité"
+
+    militaire = models.ForeignKey(Militaire, on_delete=models.CASCADE, related_name="lieux")
+    lieu = models.ForeignKey(Lieu, on_delete=models.CASCADE, related_name="militaires")
+    type = models.CharField(max_length=20, choices=Type.choices)
+    nb_mentions = models.PositiveIntegerField(default=0)
+    via = models.CharField(max_length=500, blank=True, help_text="Événement(s) cité(s) qui mènent à ce lieu (« Bataille de Dresde »)")
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["militaire", "lieu", "type"], name="lieu_militaire_unique")]
+        ordering = ["-nb_mentions"]
+
+
+class LienPersonne(models.Model):
+    """Lien entre deux personnes quelconques (militaires ou non) : « A est <libellé> de B ».
+
+    Identifiants : QID Wikidata, ou « nom:<nom> » pour une personne sans élément Wikidata
+    (même convention que le graphe). Sources : Wikidata (propriétés des personnes de la base)
+    ou section familiale de l'article Wikipédia d'un militaire (extraction automatique).
+    """
+
+    class Nature(models.TextChoices):
+        PARENT = "parent", "Parent → enfant"
+        FRATRIE = "fratrie", "Frère / sœur"
+        CONJOINT = "conjoint", "Conjoint"
+        PARENTE = "parente", "Autre parenté"
+        PROFESSIONNEL = "professionnel", "Lien professionnel"
+
+    de_id = models.CharField(max_length=255)
+    de_nom = models.CharField(max_length=255)
+    vers_id = models.CharField(max_length=255)
+    vers_nom = models.CharField(max_length=255)
+    nature = models.CharField(max_length=20, choices=Nature.choices)
+    libelle = models.CharField(max_length=255, blank=True, help_text="A est … de B : « sœur », « dame de compagnie »")
+    source = models.CharField(max_length=20, choices=[("wikidata", "Wikidata"), ("wikipedia", "Article Wikipédia")])
+    militaire = models.ForeignKey(Militaire, null=True, blank=True, on_delete=models.CASCADE, related_name="liens_extraits",
+                                  help_text="Article d'où vient le lien (source Wikipédia)")
+    extrait = models.TextField(blank=True, help_text="Phrase d'où vient le lien")
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["de_id", "vers_id", "nature", "libelle", "source"],
+                                               name="lien_personne_unique")]
+        verbose_name = "lien entre personnes"
+        verbose_name_plural = "liens entre personnes"
+
+    def __str__(self):
+        return f"{self.de_nom} est {self.libelle or self.get_nature_display()} de {self.vers_nom}"
+
+
+class Traite(models.Model):
+    """Traité, paix, armistice ou convention de la période (Wikidata + article fr.wikipedia)."""
+
+    nom = models.CharField(max_length=255)
+    wikidata_id = models.CharField(max_length=20, unique=True)
+    wikipedia_titre = models.CharField(max_length=255, blank=True)
+    type_traite = models.CharField("type", max_length=255, blank=True, help_text="Nature (P31) : traité de paix, armistice…")
+    date = models.DateField(null=True, blank=True, help_text="Signature (P585, sinon P580 / P571)")
+    precision = models.PositiveSmallIntegerField(default=11, help_text="9 année, 10 mois, 11 jour (Wikidata)")
+    lieu = models.CharField(max_length=255, blank=True)
+    latitude = models.FloatField(null=True, blank=True)
+    longitude = models.FloatField(null=True, blank=True)
+    image_url = models.URLField(max_length=1000, blank=True)
+    resume = models.TextField(blank=True, help_text="Résumé introductif de l'article Wikipédia")
+    parties = models.JSONField(default=list, blank=True, help_text="[{nom, qid}] : États ou personnes parties / signataires")
+    infobox = models.JSONField(default=dict, blank=True, help_text="Lignes de l'infobox de l'article, s'il y en a une")
+    sources = models.JSONField(default=list, blank=True, help_text="Comment le traité a été trouvé (article de la guerre…)")
+    guerre = models.ForeignKey(Guerre, null=True, blank=True, on_delete=models.SET_NULL, related_name="traites")
+    batailles = models.ManyToManyField(Bataille, blank=True, related_name="traites",
+                                       help_text="Batailles citées par l'article du traité, ou qui le citent")
+    date_import = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["date", "nom"]
+        verbose_name = "traité"
+
+    def __str__(self):
+        return self.nom
+
+    def get_absolute_url(self):
+        return reverse("traite_detail", args=[self.pk])
+
+    @property
+    def wikipedia_url(self):
+        return "https://fr.wikipedia.org/wiki/" + self.wikipedia_titre.replace(" ", "_") if self.wikipedia_titre else ""
+
+    @property
+    def a_coordonnees(self):
+        return self.latitude is not None and self.longitude is not None

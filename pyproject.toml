@@ -1,0 +1,27 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "napoleon-batailles"
+version = "0.1.0"
+description = "Application Django : batailles napoléoniennes, militaires, chronologies et cartes à partir de Wikipédia et Wikidata"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "Django>=6.0",
+    "requests>=2.31",
+    "beautifulsoup4>=4.12",
+    "kuzu>=0.11",
+]
+classifiers = [
+    "Framework :: Django",
+    "Natural Language :: French",
+    "Programming Language :: Python :: 3",
+]
+
+[tool.setuptools.packages.find]
+include = ["batailles*"]
+
+[tool.setuptools.package-data]
+batailles = ["templates/**/*", "static/**/*"]

@@ -1,0 +1,111 @@
+{% extends "batailles/base.html" %}
+{% load static versions %}
+{% block titre %}{{ militaire.nom }}{% endblock %}
+{% block contenu %}
+<div class="fiche">
+  <div>{% if militaire.image_url %}<img src="{{ militaire.image_url }}" alt="Portrait de {{ militaire.nom }}">{% else %}<div class="carte-m"><div class="img">👤</div></div>{% endif %}</div>
+  <div>
+    <h1>{{ militaire.nom }}</h1>
+    <p class="sous">{{ militaire.description }}</p>
+    <span class="badge {{ militaire.categorie }}">{{ militaire.get_categorie_display }}</span>
+    <table style="margin-top:1rem">
+      <tr><th>Naissance</th><td>{{ militaire.date_naissance|date:"j F Y"|default:"—" }}{% if militaire.lieu_naissance %} à {{ militaire.lieu_naissance }}{% endif %}</td></tr>
+      <tr><th>Décès</th><td>{{ militaire.date_deces|date:"j F Y"|default:"—" }}
+        {% if militaire.type_deces %}<span class="badge deces {{ militaire.type_deces }}">{{ militaire.get_type_deces_display }}</span>
+          {% if militaire.cause_deces %}<small>{{ militaire.cause_deces }}</small>{% endif %}
+          {% if militaire.deces_justification %}<details class="justif"><summary>Source</summary>{{ militaire.deces_justification }}{% if militaire.deces_manuel %} <i>(corrigé à la main)</i>{% endif %}</details>{% endif %}
+        {% endif %}</td></tr>
+      <tr><th>Nationalité(s)</th><td>{{ militaire.nationalites|join:", "|default:"—" }}</td></tr>
+      <tr><th>Grades</th><td>{% for g in militaire.grades %}<span class="badge">{{ g }}</span>{% empty %}—{% endfor %}</td></tr>
+      <tr><th>Sources</th><td>{% if militaire.wikipedia_url %}<a href="{{ militaire.wikipedia_url }}">Wikipédia</a> · {% endif %}<a href="{{ militaire.wikidata_url }}">Wikidata {{ militaire.wikidata_id }}</a></td></tr>
+      <tr><th>Réseau</th><td><a href="{% url 'reseau' %}?personne={{ militaire.wikidata_id }}">Famille, mariages, batailles et commandement →</a></td></tr>
+    </table>
+  </div>
+</div>
+
+<h2>Batailles ({{ participations|length }})</h2>
+<div id="carte" class="carte" data-points="points" data-itineraire="1"></div>
+<table>
+  <tr><th>#</th><th>Date</th><th>Bataille</th><th>Rôle</th><th>Camp</th><th>Source</th></tr>
+  {% for p in participations %}
+  <tr><td>{{ forloop.counter }}</td><td>{{ p.bataille.date_debut|date:"j F Y" }}</td><td><a href="{{ p.bataille.get_absolute_url }}">{{ p.bataille.nom }}</a></td>
+      <td>{{ p.get_role_display }}</td><td>{{ p.camp|default:"?" }}</td><td{% if p.extrait %} title="{{ p.extrait }}"{% endif %}>{{ p.get_source_display }}{% if p.extrait %} ✎{% endif %}</td></tr>
+  {% endfor %}
+</table>
+
+{% if points_vie or territoires %}
+<h2>Lieux de sa vie ({{ points_vie|length }})</h2>
+<p class="sous">Naissance, décès et résidences (Wikidata) ; lieux cités dans l'article Wikipédia ; lieux des batailles citées (« bataille de Dresde » → Dresde). La taille du point dépend du nombre de mentions.</p>
+<div class="carte" data-points="points-vie" data-mode="vie"></div>
+{% if points_vie %}
+<p class="lieux-carte"><b>Lieux sur la carte</b> <small class="sous">(ordre chronologique — cliquer pour localiser)</small><br>
+{% for p in points_vie %}<button type="button" class="badge lieu-carte {{ p.types|join:' ' }}" data-carte-index="{{ p.index }}"
+  title="{{ p.type_lieu }}{% if p.via %} — via {{ p.via }}{% endif %}{% if p.annees %} — {{ p.annees|join:', ' }}{% endif %}">{{ p.nom }}{% if p.annees %} <small>{{ p.annees.0 }}</small>{% endif %}{% if p.mentions > 1 %} ×{{ p.mentions }}{% endif %}</button>
+{% endfor %}</p>
+{% endif %}
+{% if territoires %}
+<p><b>Territoires cités</b> <small class="sous">(pays, régions, fleuves… non placés sur la carte)</small><br>
+{% for d in territoires %}<a class="badge" href="{{ d.lieu.wikipedia_url }}" title="{{ d.lieu.type_lieu }}">{{ d.lieu.nom }}{% if d.mentions > 1 %} ×{{ d.mentions }}{% endif %}</a> {% endfor %}</p>
+{% endif %}
+{% endif %}
+
+{% if famille or personnes_citees or autres_liens %}
+<h2>Entourage</h2>
+{% if famille %}
+<h3>Famille <small class="sous">(Wikidata)</small></h3>
+<div class="grille">
+{% for r in famille %}
+  <a class="carte-m" href="{{ r.personne.url }}">
+    <div class="img" {% if r.personne.image_url %}style="background-image:url('{{ r.personne.image_url }}')"{% endif %}>{% if not r.personne.image_url %}👤{% endif %}</div>
+    <div class="info"><b>{{ r.personne.nom }}</b>
+      {% if r.personne.date_naissance %}{{ r.personne.date_naissance|date:"Y" }}–{{ r.personne.date_deces|date:"Y" }}<br>{% endif %}
+      <span class="badge" title="{{ r.get_type_display }}">{{ r.lien|default:r.get_type_display }}</span></div>
+  </a>
+{% endfor %}
+</div>
+{% endif %}
+{% if autres_liens %}
+<h3>Parenté par alliance et liens professionnels</h3>
+<p class="sous">« A est … de B ». Wikidata, ou section familiale de l'article Wikipédia (extraction automatique : survolez pour voir la phrase). Les beaux-frères et belles-sœurs déduits des mariages sont dans le <a href="{% url 'reseau' %}?personne={{ militaire.wikidata_id }}&profondeur=2&type=famille&type=mariage&type=professionnel">réseau</a>.</p>
+<ul class="liste-liens">
+{% for x in autres_liens %}
+  <li title="{{ x.lien.extrait }}">{% if x.de_url %}<a href="{{ x.de_url }}">{{ x.lien.de_nom }}</a>{% else %}{{ x.lien.de_nom }}{% endif %}
+    est <b>{{ x.lien.libelle|default:x.lien.get_nature_display }}</b> {{ x.de }}{% if x.vers_url %}<a href="{{ x.vers_url }}">{{ x.lien.vers_nom }}</a>{% else %}{{ x.lien.vers_nom }}{% endif %}
+    <span class="badge lien-{{ x.lien.nature }}">{{ x.lien.get_nature_display }}</span> <small class="sous">{{ x.lien.get_source_display }}</small></li>
+{% endfor %}
+</ul>
+{% endif %}
+{% if personnes_citees %}
+<h3>Personnes citées dans l'article ({{ personnes_citees|length }})</h3>
+<p class="sous">Personnes liées depuis l'article Wikipédia, classées par nombre de phrases qui les citent. ★ = fiche dans la base.</p>
+<ul class="liste-personnes">
+{% for r in personnes_citees %}
+  <li><a href="{{ r.personne.url }}" title="{{ r.personne.description }}">{{ r.personne.nom }}</a>{% if r.personne.militaire_id %} ★{% endif %}
+    {% if r.nb_mentions > 1 %}<span class="badge">×{{ r.nb_mentions }}</span>{% endif %}
+    <small>{{ r.personne.description|truncatechars:60 }}</small></li>
+{% endfor %}
+</ul>
+{% endif %}
+{% endif %}
+
+{% if descendance %}
+<h2>Descendance</h2>
+<p class="sous">Section « {{ descendance.section }} » de l'article Wikipédia{% if generations %} :
+  {% for g in generations %}{{ g.n }} {{ g.nom }}{% if not forloop.last %}, {% endif %}{% endfor %} repérés dans les listes{% endif %}.
+  ★ = fiche dans la base.{% if militaire.fiche_maj %} Lu le {{ militaire.fiche_maj|date:"j F Y" }}.{% endif %}</p>
+<div class="descendance">{% include "batailles/_descendance_blocs.html" with blocs=descendance.blocs %}</div>
+{% endif %}
+
+<h2>Chronologie</h2>
+{% if chronologie %}
+<p class="sous">{{ chronologie|length }} événements — Wikidata et phrases datées de l'article Wikipédia{% if militaire.chronologie_maj %}, mis à jour le {{ militaire.chronologie_maj|date:"j F Y" }}{% endif %}</p>
+<div id="chronologie"></div>
+{% else %}
+<p>Pas encore de chronologie. Pour la construire : <code>python manage.py construire_chronologie {{ militaire.pk }}</code></p>
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+{{ points_vie|json_script:"points-vie" }}
+{% if chronologie %}{{ chronologie|json_script:"donnees-chronologie" }}<script src="{% static_v 'batailles/chronologie.js' %}"></script>{% endif %}
+{% endblock %}

@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Réseau</title>
+<script src="https://unpkg.com/vis-network@9.1.9/standalone/umd/vis-network.min.js"></script>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.45 system-ui, sans-serif; color: #222; background: #f7f4ec;
+         display: grid; grid-template-columns: 300px 1fr; height: 100vh; }
+  aside { padding: 16px; border-right: 1px solid #ddd5bf; overflow-y: auto; background: #fff; }
+  h1 { font-size: 18px; margin: 0 0 4px; }
+  h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: #6b6b6b; margin: 18px 0 6px; }
+  label { display: flex; align-items: center; gap: 8px; padding: 3px 0; cursor: pointer; }
+  .pastille { width: 22px; border-top: 3px solid; display: inline-block; }
+  .profondeurs { display: flex; gap: 4px; }
+  .profondeurs button { flex: 1; padding: 6px 0; border: 1px solid #ddd5bf; background: #fff; border-radius: 6px; cursor: pointer; font: inherit; }
+  .profondeurs button[aria-pressed="true"] { background: #1f3a68; color: #fff; border-color: #1f3a68; }
+  .profondeurs button:disabled { opacity: .35; cursor: default; }
+  #fiche { border-top: 1px solid #ddd5bf; margin-top: 18px; padding-top: 12px; }
+  #fiche img { max-width: 120px; border-radius: 6px; float: right; margin: 0 0 8px 8px; }
+  #fiche ul { padding-left: 18px; margin: 6px 0; }
+  #fiche a { color: #1f3a68; }
+  .reseau-niveau { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: #6b6b6b; margin-bottom: 4px; }
+  #graphe { height: 100vh; }
+  .muet { color: #6b6b6b; }
+</style>
+</head>
+<body>
+<aside>
+  <h1 id="titre"></h1>
+  <p class="muet" id="description" style="margin:0"></p>
+  <h2>Profondeur</h2>
+  <div class="profondeurs" id="profondeurs"></div>
+  <h2>Liens</h2>
+  <div id="types"></div>
+  <p class="muet" id="compte"></p>
+  <div id="fiche"><p class="muet">Cliquez sur une personne ou une bataille.</p></div>
+</aside>
+<div id="graphe" data-fiche-base="{{ fiche_base }}"></div>
+{{ resultat|json_script:"reseau-donnees" }}
+<script>{{ script|safe }}</script>
+<script>
+// Filtres locaux : la page contient déjà tous les liens jusqu'à la profondeur demandée
+const { R, TYPES, filtrer } = window.Reseau;
+const centre = R.noeuds[R.centre];
+document.getElementById("titre").textContent = centre.nom;
+document.getElementById("description").textContent = centre.description || centre.categorie || "";
+document.title = `Réseau de ${centre.nom}`;
+
+let profondeur = R.profondeur;
+const actifs = new Set(R.types);
+const zoneProf = document.getElementById("profondeurs");
+[1, 2, 3].forEach(d => {
+  const b = document.createElement("button");
+  b.textContent = "+" + d;
+  b.disabled = d > R.profondeur;
+  b.title = b.disabled ? `Relancer la commande avec --profondeur ${d}` : "";
+  b.onclick = () => { profondeur = d; maj(); };
+  zoneProf.append(b);
+});
+const zoneTypes = document.getElementById("types");
+Object.entries(TYPES).forEach(([cle, t]) => {
+  const present = R.types.includes(cle);
+  const l = document.createElement("label");
+  l.innerHTML = `<input type="checkbox" ${present ? "checked" : "disabled"}>
+    <span class="pastille" style="border-color:${t.couleur};${cle === "bataille" ? "border-top-style:dashed" : ""}"></span>
+    ${t.nom}${present ? "" : ' <span class="muet">(non demandé)</span>'}`;
+  l.querySelector("input").onchange = ev => { ev.target.checked ? actifs.add(cle) : actifs.delete(cle); maj(); };
+  zoneTypes.append(l);
+});
+function maj() {
+  [...zoneProf.children].forEach((b, i) => b.setAttribute("aria-pressed", i + 1 === profondeur));
+  const n = filtrer(profondeur, actifs);
+  document.getElementById("compte").textContent = `${n.personnes} personne(s), ${n.batailles} bataille(s) affichées`;
+}
+maj();
+</script>
+</body>
+</html>

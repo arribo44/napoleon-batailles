@@ -1,0 +1,171 @@
+# Guerres et batailles de Napoléon Iᵉʳ
+
+Application Django qui rassemble les batailles napoléoniennes (infobox Wikipédia), les militaires qui y ont participé (Wikidata), leurs portraits (Wikimedia Commons), avec une carte de leurs batailles.
+
+## Démarrage
+
+```bash
+source .venv/bin/activate
+pip install -r requirements.txt
+python manage.py migrate
+python manage.py importer_batailles            # pilote : Austerlitz + Iéna
+python manage.py importer_batailles "Bataille d'Eylau" "Bataille de Wagram"
+python manage.py runserver                     # http://127.0.0.1:8000/
+```
+
+`python manage.py createsuperuser` donne accès à l'admin (`/admin/`), où l'on peut corriger les données à la main.
+
+Relancer un import met à jour les données existantes (clé : identifiant Wikidata).
+
+## Traités
+
+```bash
+python manage.py importer_traites "Guerre de la deuxième coalition"   # pilote (nom, pk ou QID de la guerre)
+python manage.py importer_traites --toutes                            # toutes les guerres de la base
+```
+
+Menu **Traités** (`/traites/`) : traités, paix, armistices et conventions par guerre, avec la carte des lieux de signature ; une fiche par acte (date, lieu, type, parties et signataires, résumé de l'article, batailles liées). La fiche d'une bataille liste ses traités.
+
+`batailles/traites.py` cherche, pour une guerre de la base : les liens de l'article de la guerre et des articles de ses batailles dont le titre commence par « Traité », « Paix », « Armistice », « Convention », « Capitulation »… ; les éléments Wikidata qui « font partie de » (P361) la guerre. Est retenu un élément dont la nature (P31) est un traité, une paix, un armistice… daté de la guerre (de 90 jours avant le début à un an après la fin : la paix suit souvent les combats). Sont écartés : les éléments sans date (« paix séparée »), les actes d'une autre guerre (Campo-Formio, 1797, clôt la Première Coalition), le Concordat. Fiche : Wikidata (nature, date P585, lieu P276, parties P1891 / P710, image P18) ; sans lieu Wikidata, il est déduit du titre (« Traité de Badajoz »). Un nouvel import retire les traités de la guerre qui ne sont plus retenus.
+
+## Relier les militaires aux batailles d'après les articles
+
+```bash
+python manage.py relier_batailles --essai                 # affiche les liens proposés, sans rien écrire
+python manage.py relier_batailles                         # toutes les batailles et tous les militaires
+python manage.py relier_batailles --batailles 3 --completer   # une bataille ; chronologie et fiche des militaires ajoutés
+```
+
+L'infobox d'une bataille ne cite que les commandants en chef, et Wikidata (P607) est incomplet. `batailles/liaison.py` lit :
+
+1. **L'article de la bataille** : personnes liées dans le récit (« La bataille », et le « dispositif » du contexte ; pas « Contexte », « Conséquences », « Postérité »…), et surtout les articles **« Ordre de bataille »** de cette bataille (« Ordre de bataille des unités françaises ayant participé à la bataille d'Austerlitz » : divisions, brigades, aides de camp). Une personne n'est retenue que si Wikidata en fait un militaire (grade P410, arme P241, conflit P607 ou profession militaire P106), adulte et vivant à la date de la bataille. Les militaires absents de la base sont ajoutés (`--sans-ajout` pour l'éviter).
+2. **L'article du militaire** : ligne « Faits d'armes » de son infobox, et phrases qui lient une bataille de la base et parlent de lui (son nom ou « il »), datées à moins d'un an de la bataille.
+
+Le camp est déduit de la nationalité. Un lien existant n'est jamais remplacé. La phrase d'origine est gardée (`Participation.extrait`) et visible au survol (✎) sur les fiches. Les militaires ajoutés n'ont ni chronologie ni fiche : `--completer`, ou ensuite `construire_chronologie --tous` et `completer_fiches --tous`.
+
+## Ajouter des militaires hors bataille
+
+```bash
+python manage.py importer_militaires --marechaux --completer      # les 26 maréchaux d'Empire
+python manage.py importer_militaires "André Masséna" Q154382      # titres Wikipédia ou QID
+```
+
+Fiche Wikidata (comme à l'import d'une bataille) ; les participations sont reprises de Wikidata (P607) pour les batailles déjà en base. `--completer` construit aussi la chronologie et la fiche (décès, descendance, liens) des militaires ajoutés, puis le graphe Réseau.
+
+## Chronologie des militaires
+
+```bash
+python manage.py construire_chronologie 33          # pk (comme dans /militaires/33/) ou QID Wikidata
+python manage.py construire_chronologie --tous      # tous ceux qui n'en ont pas encore
+python manage.py construire_chronologie --tous --force  # tout reconstruire
+```
+
+Un militaire déjà traité est passé : sa chronologie existe (champ `chronologie_maj`), ou avec `--entourage` son entourage existe (champ `entourage_maj`). `--force` refait quand même. Les deux dates sont visibles et filtrables dans l'admin des militaires. `--manquants` reste accepté, comme synonyme de `--tous`.
+
+La chronologie est stockée dans la table `Evenement` et s'affiche sous forme de frise sur la fiche du militaire (`static/batailles/chronologie.js`, filtres par type et recherche). Elle combine deux sources :
+
+- **Wikidata** (événements structurés) : naissance, décès, grades (P410), fonctions (P39, avec dates de début et de fin), distinctions (P166), conflits (P607, reliés aux batailles de la base), mariage (P26).
+- **Article Wikipédia** : chaque phrase datée du corps de l'article devient un événement « récit », avec sa section d'origine. La date vient des balises `<time>` (modèle `{{date}}`) ou d'une date écrite en toutes lettres (« le 3 mai 1798 », « en 1780 »). Le résumé introductif et les sections de fin d'article (notes, bibliographie…) sont ignorés, ainsi que les dates hors de la vie du personnage.
+
+Relancer la commande avec `--force` remplace la chronologie du militaire. Sans `--entourage`, cela efface aussi les liens des événements vers les lieux et personnes : `entourage_maj` est alors remis à vide.
+
+**Grades, fonctions, titres et distinctions** (`batailles/carriere.py`) : les phrases de nomination de l'article (« promu », « nommé », « élevé à la dignité de », « reçoit les épaulettes de », « devint », « couronné »…) sont découpées en autant d'événements que de nominations, chacune avec sa propre date. Par exemple, « promu caporal, puis sergent le 31 août » donne deux grades.
+- La date d'une nomination est celle qui la suit dans la même proposition, sinon celle qui la précède. Les dates sans année héritent de l'année de la date précédente.
+- Une nomination est ignorée quand elle concerne quelqu'un d'autre : « le général de division Dupont », « Charles XIII devint roi », « Napoléon comme empereur ».
+- Pour les grades, l'article prime sur Wikidata : quand l'article en fournit, un grade Wikidata n'est gardé que s'il est daté au jour et absent de l'article. Les grades P410 de Wikidata sont souvent datés à l'année et parfois inexacts.
+- Pour les fonctions, Wikidata prime, car il fournit les dates de début et de fin.
+
+### Lieux et entourage (option `--entourage`, en pilote sur le n°33)
+
+```bash
+python manage.py construire_chronologie 33 --entourage
+```
+
+Extrait en plus (`batailles/entourage.py`) :
+
+- **Famille** (Wikidata, relations sûres) : conjoints, parents, enfants, frères et sœurs.
+- **Lieux** : naissance, décès, résidences (Wikidata) et lieux liés dans l'article. Une carte « Lieux de sa vie » les affiche, avec une option pour les relier dans l'ordre chronologique. Les territoires (pays, régions, fleuves…) sont listés à part.
+- **Personnes citées** : personnes liées dans l'article, avec le nombre de phrases qui les citent. Les historiens modernes cités en source sont écartés.
+- Chaque phrase de la chronologie est reliée aux personnes et aux lieux qu'elle cite (puces cliquables dans la frise).
+- **Mentions croisées** : les articles Wikipédia des lieux de la carte sont lus à leur tour. Chaque phrase datée qui cite le militaire par son nom de famille, pendant sa vie, devient un événement de sa chronologie, avec pour source « Article « Auxerre » ». Un autre prénom devant le nom est écarté : « Edgar Ney » est le fils de Ney. Exemple : la rencontre de Ney et de Napoléon à Auxerre le 18 mars 1815, que l'article de Ney ne date pas.
+
+Limite : Wikipédia ne met généralement un lien que sur la première occurrence d'un nom, donc le nombre de mentions sous-estime les personnes les plus citées.
+
+## Décès, descendance et liens de parenté
+
+```bash
+python manage.py completer_fiches 90             # pk ou QID Wikidata
+python manage.py completer_fiches --tous         # tous ceux qui ne sont pas encore traités
+python manage.py completer_fiches --tous --force # tout refaire (puis reconstruit le graphe Réseau)
+```
+
+`batailles/fiche.py` ajoute à chaque militaire (champ `fiche_maj`) :
+
+- **Type de décès** : mort au combat ou de ses blessures, exécuté, assassiné, suicide, duel, accident, maladie ou mort naturelle, inconnu. Par ordre de priorité : phrases de l'article sur sa mort (résumé, phrases datées des 120 jours avant le décès, sections « Mort », « Procès et exécution »…) qui disent « fusillé », « assassiné »… ; manière de mourir Wikidata (P1196) si elle n'est pas naturelle ; « mortellement blessé », « à la suite des blessures reçues » dans l'article ; une bataille de la base dans les 45 jours avant la mort ; enfin maladie (article, P1196, P509). Wikidata seul se trompe parfois : il donne « causes naturelles » pour Lannes, mort des blessures d'Essling. La phrase ou la propriété retenue est affichée sur la fiche (« Source »). Corrigé dans l'admin, le type n'est plus recalculé (case « décès corrigé à la main »). La page Statistiques en fait le bilan (hors souverains).
+- **Descendance** : la section « Descendance », « Mariage et descendance », « Famille »… de l'article, gardée avec ses listes imbriquées, ses cadres « Postérité de … » et ses liens (★ = fiche dans la base). Les listes précédées de « … naissent quatre fils : », « ils eurent : » sont des listes d'enfants ; chaque niveau d'imbrication est une génération (G1 enfants, G2 petits-enfants…).
+- **Liens entre personnes** (table `LienPersonne`, « A est <libellé> de B ») :
+  - Wikidata : famille avec son libellé précis (qualificatif P1039 « sœur cadette », « beau-frère », sinon père/mère, fils/fille selon le sexe P21), liens professionnels (P3342 avec le rôle P2868, maître/élève P1066/P802…), et liens entre les personnes de la base.
+  - Section familiale de l'article : « Aglaé Auguié (1782-1854), dame du palais de l'impératrice Joséphine », « sœur d'Adèle Auguié (1784-1813), dame de compagnie de la reine Hortense et épouse du général Debroc », et la filiation des listes d'enfants. Le sujet d'un rôle est la personne citée juste avant (apposition) ; après « et » ou « puis », c'est le même sujet que le rôle précédent. Un rôle féminin n'est pas attribué à un homme. Une personne sans élément Wikidata est un nœud `nom:<nom>@<QID du militaire>`. Extraction automatique : la phrase d'origine est gardée (survol).
+
+Dans le **Réseau**, les liens portent leur libellé, un nouveau type « Liens professionnels » apparaît, et les alliances sont déduites des mariages : frères et sœurs du conjoint et conjoints des frères et sœurs (beau-frère, belle-sœur), parents du conjoint (beau-père, belle-mère). Exemple : Adèle Auguié, sœur de l'épouse de Ney, est sa belle-sœur, et dame de compagnie de la reine Hortense.
+
+## Graphe des liens entre personnes (Kùzu)
+
+```bash
+python manage.py graphe_liens "Michel Ney" --profondeur 2 --html ney.html
+```
+
+Dans l'application, l'entrée **Réseau** du menu (`/reseau/`) liste les personnes choisies dans l'admin, avec leurs nombres de liens (filtre par nom, tri par colonne). La liste se règle avec la case « dans la liste Réseau » des militaires et des personnes : modifiable directement dans la liste de l'admin, ou par les actions « Ajouter à / Retirer de la liste Réseau » sur une sélection. Au départ, ce sont les militaires dont la famille est connue (Ney, Davout, Bernadotte, Moreau). Une personne hors liste reste accessible en double-cliquant sur elle dans un graphe. Cliquer sur une personne affiche son graphe, avec le choix de la profondeur (+1, +2, +3) et des types de liens, une fiche au clic et le détail par niveau. Un double-clic recentre le réseau sur une autre personne. La fiche de chaque militaire a un lien vers son réseau.
+
+`batailles/graphe.py` copie la base dans un graphe [Kùzu](https://kuzudb.github.io/) (`graphe.kuzu`), puis parcourt les liens d'une personne jusqu'à la profondeur choisie (`--profondeur 1|2|3`). Le graphe est construit au premier lancement ; `--construire` le refait après un import.
+
+| Lien | Source | Sens |
+|---|---|---|
+| `famille` | Relation (Wikidata) et LienPersonne : parents, enfants, fratrie, autres parents, avec leur libellé ; alliances déduites (beau-frère, belle-mère…) | parent → enfant ; sinon A est <libellé> de B |
+| `mariage` | Relation « conjoint », LienPersonne « conjoint » et événements « Mariage avec … » (date) | — |
+| `professionnel` | LienPersonne : dame de compagnie, aide de camp, maître/élève… (Wikidata, articles) | A est <libellé> de B |
+| `bataille` | Participation (camp, rôle) | personne → bataille |
+| `commandement` | Déduit de l'infobox : dans chaque bataille, le premier commandant listé pour un camp est le chef ; les autres militaires de ce camp sont sous ses ordres à cette date | subordonné → chef |
+
+- Une bataille compte pour un pas : deux participants d'une même bataille sont à distance 1.
+- `--types famille,mariage,commandement` restreint les liens suivis. Avec les batailles, la profondeur 3 couvre presque toute la base.
+- Le rapport texte explique chaque personne par ses liens avec le niveau précédent (« commande Michel Ney (Ulm 1805, Iéna 1806…) », « Eylau 1807 : contre Michel Ney »).
+- `--html` produit une page vis-network : profondeur et types filtrables, fiche au clic avec lien vers l'application locale.
+- Un conjoint sans élément Wikidata est un nœud `nom:<nom>`.
+- Famille : pour tous les militaires après `completer_fiches` (sinon seulement ceux traités avec `--entourage`).
+
+## Sources des données
+
+| Donnée | Source |
+|---|---|
+| Date, lieu, issue, belligérants, forces, pertes, image | Infobox « Conflit militaire » de fr.wikipedia, lue dans le HTML rendu (`action=parse`) |
+| Commandants et leur camp | Liens de la section « Commandants » de l'infobox, convertis en QID Wikidata |
+| Autres participants | Wikidata : personnes dont la propriété **P607** (conflit) pointe vers la bataille |
+| Coordonnées de la bataille | Wikidata **P625** |
+| Fiche du militaire | Wikidata : P569/P570 (naissance/décès), P19, P27, P410 (grade), **P18** (image Commons) |
+
+Pour un participant venu de Wikidata, le camp est déduit de sa nationalité (P27) comparée aux belligérants de l'infobox. S'il n'y a pas de correspondance, il est affiché comme « camp non déterminé ».
+
+## Base de données : SQLite
+
+| | SQLite | TinyDB | Kùzu |
+|---|---|---|---|
+| Support Django (ORM, admin, migrations) | natif | aucun | aucun |
+| Portabilité | un seul fichier, inclus dans Python | un fichier JSON | un dossier, extension native |
+| Requêtes militaire ↔ bataille | jointures SQL, indexées | parcours en Python | très bonnes (graphe) |
+| Volume (quelques milliers de lignes) | largement suffisant | ralentit vite | surdimensionné |
+
+Le modèle (Bataille ↔ Participation ↔ Militaire) se traduit en une simple table de jointure : SQLite reste la base de référence. Kùzu sert seulement au parcours des liens entre personnes (voir plus haut), dans une copie reconstruite à la demande. Le projet Kùzu a été archivé par ses auteurs en 2025 (dernière version 0.11.3) : si le paquet devenait inutilisable, seul `graphe.py` serait à réécrire.
+
+## Structure
+
+- `batailles/wikimedia.py` : accès aux API Wikipédia et Wikidata, parseur d'infobox
+- `batailles/importation.py` : croisement des sources et écriture en base
+- `batailles/management/commands/importer_batailles.py` : commande d'import
+- `batailles/graphe.py` et `management/commands/graphe_liens.py` : graphe Kùzu des liens entre personnes
+- `batailles/liaison.py` et `management/commands/relier_batailles.py` : participations tirées du texte des articles
+- `batailles/traites.py` et `management/commands/importer_traites.py` : traités des guerres
+- `batailles/fiche.py` et `management/commands/completer_fiches.py` : type de décès, descendance, liens de parenté et professionnels
+- `batailles/views.py` et `templates/` : pages, cartes Leaflet/OpenStreetMap (`static/batailles/carte.js`)
+
+Voir [DEPLOY.md](DEPLOY.md) pour toutes les commandes : import, chronologies, déploiement, GitHub, PyPI.

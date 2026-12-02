@@ -1,0 +1,4 @@
+<ul class="arbre">{% for it in items %}
+<li{% if it.generation_nom %} class="gen gen-{{ it.generation }}"{% endif %}>{% if it.generation_nom %}<span class="gen-badge" title="{{ it.generation_nom }}">G{{ it.generation }}</span> {% endif %}{% include "batailles/_segments.html" with segs=it.segments %}
+{% if it.enfants %}{% include "batailles/_descendance_items.html" with items=it.enfants %}{% endif %}</li>{% endfor %}
+</ul>

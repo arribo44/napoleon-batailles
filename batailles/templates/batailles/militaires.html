@@ -1,0 +1,14 @@
+{% extends "batailles/base.html" %}
+{% block titre %}{{ titre }}{% endblock %}
+{% block contenu %}
+<h1>{{ titre }}</h1>
+<form class="filtres" method="get">
+  <input type="search" name="q" value="{{ q }}" placeholder="Nom…">
+  {% if not souverains %}<select name="categorie"><option value="">Toutes catégories</option>
+    {% for val, lib in categories %}<option value="{{ val }}" {% if val == categorie %}selected{% endif %}>{{ lib }}</option>{% endfor %}
+  </select>{% endif %}
+  <button>Filtrer</button>
+</form>
+<p class="sous">{{ militaires|length }} résultat{{ militaires|length|pluralize }}</p>
+<div class="grille">{% for m in militaires %}{% include "batailles/_vignette.html" %}{% endfor %}</div>
+{% endblock %}

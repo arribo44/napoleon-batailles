@@ -1,0 +1,29 @@
+{% extends "batailles/base.html" %}
+{% block titre %}Traités{% endblock %}
+{% block contenu %}
+<h1>Traités</h1>
+<p class="sous">Traités, paix, armistices et conventions liés aux guerres de la base : {{ nb }} acte{{ nb|pluralize }}.
+Ils sont trouvés dans les articles Wikipédia des guerres et de leurs batailles, et dans Wikidata.</p>
+<form class="filtres" method="get"><input type="search" name="q" value="{{ q }}" placeholder="Nom, lieu, type…"></form>
+{% if points %}<div id="carte" class="carte" data-points="points"></div>
+<p class="sous">Lieux de signature.</p>{% endif %}
+
+{% for g in groupes %}
+<h2>{% if g.guerre %}{{ g.guerre.nom }}{% else %}Sans guerre rattachée{% endif %} <small class="sous">({{ g.traites|length }})</small></h2>
+<table>
+  <tr><th>Date</th><th>Acte</th><th>Type</th><th>Lieu</th><th>Batailles liées</th></tr>
+  {% for t in g.traites %}
+  <tr><td>{% if t.date %}{% if t.precision == 9 %}{{ t.date|date:"Y" }}{% elif t.precision == 10 %}{{ t.date|date:"F Y" }}{% else %}{{ t.date|date:"j F Y" }}{% endif %}{% else %}?{% endif %}</td>
+      <td><a href="{{ t.get_absolute_url }}">{{ t.nom }}</a></td>
+      <td>{{ t.type_traite }}</td><td>{{ t.lieu }}</td>
+      <td>{% for b in t.batailles.all %}<a class="badge" href="{{ b.get_absolute_url }}">{{ b.nom }}</a> {% endfor %}</td></tr>
+  {% endfor %}
+</table>
+{% empty %}
+<p>Aucun traité. Pour en importer : <code>python manage.py importer_traites "Guerre de la deuxième coalition"</code>.</p>
+{% endfor %}
+{% if guerres_sans %}
+<p class="sous">Guerres sans traités importés : {% for g in guerres_sans %}{{ g.nom }}{% if not forloop.last %}, {% endif %}{% endfor %}.
+Commande : <code>python manage.py importer_traites --toutes</code>.</p>
+{% endif %}
+{% endblock %}

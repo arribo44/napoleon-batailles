@@ -1,0 +1,42 @@
+{% extends "batailles/base.html" %}
+{% load guerres %}
+{% block titre %}{{ bataille.nom }}{% endblock %}
+{% block contenu %}
+{% if bataille.image_url %}<figure class="image-bataille"><img src="{{ bataille.image_url }}" alt="{{ bataille.nom }}"><figcaption>{{ bataille.legende_image }}</figcaption></figure>{% endif %}
+<h1>{{ bataille.nom }}</h1>
+{% if bataille.resume %}<p class="resume-bataille">{{ bataille.resume }} <small><a href="{{ bataille.wikipedia_url }}">Wikipédia</a></small></p>{% endif %}
+<table style="width:auto">
+  <tr><th>Date</th><td>{{ bataille.date_debut|date:"j F Y" }}{% if bataille.date_fin and bataille.date_fin != bataille.date_debut %} – {{ bataille.date_fin|date:"j F Y" }}{% endif %}</td></tr>
+  <tr><th>Guerre</th><td>{% if bataille.guerre %}{% pastille bataille.guerre %}{{ bataille.guerre }}{% else %}—{% endif %}</td></tr>
+  <tr><th>Lieu</th><td>{{ bataille.lieu }}</td></tr>
+  <tr><th>Issue</th><td>{{ bataille.issue|linebreaksbr }}</td></tr>
+  <tr><th>Sources</th><td><a href="{{ bataille.wikipedia_url }}">Wikipédia</a> · <a href="https://www.wikidata.org/wiki/{{ bataille.wikidata_id }}">Wikidata {{ bataille.wikidata_id }}</a></td></tr>
+</table>
+<div id="carte" class="carte" data-points="points" style="height:320px; clear:both"></div>
+
+<h2>Forces en présence</h2>
+<div class="camps">
+{% for c in camps %}
+  <div class="camp">
+    <h3>Camp {{ c.index }} — {{ c.infobox.belligérants|default:"" }}</h3>
+    <dl>
+      {% for cle, val in c.infobox.items %}{% if cle != "belligérants" %}<dt>{{ cle|capfirst }}</dt><dd>{{ val }}</dd>{% endif %}{% endfor %}
+    </dl>
+    <h4>Militaires référencés ({{ c.participants|length }})</h4>
+    <p class="sous"><small>✎ : relié d'après le texte d'un article (survolez pour voir la phrase).</small></p>
+    <ul class="liste-p">{% for p in c.participants %}
+      <li{% if p.extrait %} title="{{ p.get_source_display }} : {{ p.extrait }}"{% endif %}><a href="{{ p.militaire.get_absolute_url }}">{{ p.militaire.nom }}</a>{% if p.role == "commandant" %} <span class="badge commandant">commandant</span>{% endif %}{% if p.source == "article_bataille" or p.source == "article_personne" %} <small class="sous" title="{{ p.extrait }}">✎</small>{% endif %}</li>
+    {% endfor %}</ul>
+  </div>
+{% endfor %}
+</div>
+{% if indetermines %}
+<h2>Participants au camp non déterminé ({{ indetermines|length }})</h2>
+<ul class="liste-p">{% for p in indetermines %}<li><a href="{{ p.militaire.get_absolute_url }}">{{ p.militaire.nom }}</a> <small>{{ p.militaire.nationalites|join:", " }}</small></li>{% endfor %}</ul>
+{% endif %}
+
+{% if traites %}
+<h2>Traités liés ({{ traites|length }})</h2>
+<ul>{% for t in traites %}<li>{{ t.date|date:"j F Y" }} — <a href="{{ t.get_absolute_url }}">{{ t.nom }}</a> <small class="sous">{{ t.type_traite }}{% if t.lieu %}, {{ t.lieu }}{% endif %}</small></li>{% endfor %}</ul>
+{% endif %}
+{% endblock %}

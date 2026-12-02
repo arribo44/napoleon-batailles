@@ -1,0 +1,263 @@
+"""Import d'une bataille (infobox Wikipédia + Wikidata) dans la base."""
+
+import datetime
+import logging
+import re
+
+from django.db import transaction
+
+from . import wikimedia as w
+from .models import Bataille, Guerre, Militaire, Participation
+
+log = logging.getLogger(__name__)
+
+SECTION_COMMANDANTS = "commandants"
+SECTION_BELLIGERANTS = "belligérants"
+
+
+def _date_infobox(general):
+    dates = general.get("Date", {}).get("dates", [])
+    out = []
+    for d in dates:
+        try:
+            out.append(datetime.date.fromisoformat(d[:10]))
+        except ValueError:
+            pass
+    return (out[0], out[-1]) if out else (None, None)
+
+
+def _camp_par_nationalite(nationalites, qids_par_camp):
+    """Index du camp (1…n) dont un belligérant correspond à la nationalité, sinon None."""
+    nat = set(nationalites)
+    if nat & w.Q_FRANCE:
+        nat |= w.Q_FRANCE
+    trouves = [i for i, qids in enumerate(qids_par_camp, 1) if nat & qids]
+    return trouves[0] if len(trouves) == 1 else None
+
+
+def _nom_camp(camp):
+    """Premier belligérant du camp (« Empire français »)."""
+    return (camp.get("belligérants") or "").split("\n")[0].strip()
+
+
+def importer_bataille(titre, avec_wikidata=True, journal=print, guerre_qid=None):
+    """Importe une bataille. `guerre_qid` (QID Wikidata) impose la guerre de rattachement
+    au lieu de celle de l'infobox (souvent « Guerres de la Révolution française » ou une campagne).
+    Retourne un rapport :
+    {"titre", "qid", "bataille", "effectifs",
+     "commandants" / "militaires": {"ajoutes", "existants", "deja_lies": [{"nom", "camp", "camp_nom", "pk", "categorie"}]},
+     "non_trouves": [liens de commandants sans élément Wikidata]}
+    """
+    titre, qid, html, proprietes = w.page_rendue(titre, avec_proprietes=True)
+    if w.est_homonymie(html, proprietes):
+        choix = w.choisir_homonyme(html)
+        if not choix:
+            candidats = ", ".join(f"« {t} »" for t in w.liens_homonymie(html)) or "aucun lien"
+            raise ValueError(f"{titre} est une page d'homonymie, précisez le titre : {candidats}")
+        journal(f"[{titre}] page d'homonymie : « {choix} » retenu (période napoléonienne)")
+        titre, qid, html = w.page_rendue(choix)
+    if not qid:
+        raise ValueError(f"{titre} : pas d'élément Wikidata associé")
+    ib = w.parser_infobox(html)
+    journal(f"[{titre}] infobox lue ({len(ib['camps'])} camps) – {qid}")
+
+    # --- Résolution des liens de l'infobox en QIDs
+    liens = set(ib["guerre_liens"])
+    for camp in ib["camps"]:
+        for section in (SECTION_COMMANDANTS, SECTION_BELLIGERANTS):
+            liens.update(camp.get(section, {}).get("liens", []))
+    qid_de = w.titres_vers_qids(liens)
+
+    commandants = {}  # QID -> index du camp
+    qids_par_camp = []
+    for i, camp in enumerate(ib["camps"], 1):
+        for t in camp.get(SECTION_COMMANDANTS, {}).get("liens", []):
+            if t in qid_de:
+                commandants.setdefault(qid_de[t], i)
+        qids_par_camp.append(
+            {qid_de[t] for t in camp.get(SECTION_BELLIGERANTS, {}).get("liens", []) if t in qid_de}
+        )
+
+    participants = w.participants_wikidata(qid) if avec_wikidata else []
+    journal(f"[{titre}] {len(commandants)} commandants (infobox), {len(participants)} participants (Wikidata P607)")
+
+    guerre_qid = guerre_qid or next((qid_de[t] for t in ib["guerre_liens"] if t in qid_de), None)
+    ents = w.entites({qid, *commandants, *participants, *([guerre_qid] if guerre_qid else [])})
+
+    personnes = {
+        q: e for q, e in ents.items()
+        if q != qid and w.Q_HUMAIN in w.qids_de(e, "P31")
+    }
+
+    # Libellés des grades, nationalités et lieux de naissance
+    refs = set()
+    for e in personnes.values():
+        for p in ("P410", "P27", "P19"):
+            refs.update(w.qids_de(e, p))
+    labels = {q: w.libelle(e) for q, e in w.entites(refs, props="labels").items()} if refs else {}
+
+    # --- Écriture en base
+    eb = ents[qid]
+    date_debut, date_fin = _date_infobox(ib["general"])
+    date_debut = date_debut or w.date_de(eb, "P585") or w.date_de(eb, "P580")
+    date_fin = date_fin or w.date_de(eb, "P582") or date_debut
+    lat, lon = w.coordonnees(eb)
+    try:
+        resume = w.resumes([titre]).get(titre, "")
+    except Exception as exc:  # le résumé ne doit pas faire échouer l'import : completer_resumes le rattrapera
+        journal(f"[{titre}] résumé illisible : {exc}")
+        resume = None
+
+    with transaction.atomic():
+        guerre = None
+        if guerre_qid and guerre_qid in ents:
+            ge = ents[guerre_qid]
+            guerre, _ = Guerre.objects.update_or_create(
+                wikidata_id=guerre_qid,
+                defaults={"nom": w.titre_frwiki(ge) or w.libelle(ge), "wikipedia_titre": w.titre_frwiki(ge)},
+            )
+
+        bataille, _ = Bataille.objects.update_or_create(
+            wikidata_id=qid,
+            defaults={
+                "nom": titre,
+                "wikipedia_titre": titre,
+                "guerre": guerre,
+                "date_debut": date_debut,
+                "date_fin": date_fin,
+                "lieu": ib["general"].get("Lieu", {}).get("texte", ""),
+                "latitude": lat,
+                "longitude": lon,
+                "issue": ib["general"].get("Issue", {}).get("texte", ""),
+                **({"resume": resume} if resume is not None else {}),
+                "image_url": ib["image"] or w.image_commons(eb, 800),
+                "legende_image": ib["legende"],
+                "camps": [{k: v["texte"] for k, v in camp.items()} for camp in ib["camps"]],
+                "infobox": ib,
+            },
+        )
+
+        # Pour le rapport : qui existait déjà en base, qui était déjà lié à cette bataille
+        existants = set(Militaire.objects.filter(wikidata_id__in=personnes).values_list("wikidata_id", flat=True))
+        deja_lies = set(Participation.objects.filter(bataille=bataille).values_list("militaire__wikidata_id", flat=True))
+        noms_camps = [_nom_camp(c) for c in bataille.camps]
+        rapport = {
+            "titre": titre, "qid": qid,
+            "commandants": {"ajoutes": [], "existants": [], "deja_lies": []},
+            "militaires": {"ajoutes": [], "existants": [], "deja_lies": []},
+            "non_trouves": [t for camp in ib["camps"]
+                            for t in camp.get(SECTION_COMMANDANTS, {}).get("liens", []) if t not in qid_de],
+        }
+
+        # Militaires déjà dotés d'une chronologie : leurs grades (fusion Wikipédia + Wikidata) sont conservés
+        avec_chronologie = set(Militaire.objects.filter(wikidata_id__in=personnes, chronologie_maj__isnull=False)
+                               .values_list("wikidata_id", flat=True))
+
+        for q, e in personnes.items():
+            militaire = enregistrer_militaire(q, e, labels, garder_grades=q in avec_chronologie)
+            nat_qids = w.qids_de(e, "P27")
+            if q in commandants:
+                camp, role, source = commandants[q], Participation.Role.COMMANDANT, Participation.Source.INFOBOX
+            else:
+                camp = _camp_par_nationalite(nat_qids, qids_par_camp)
+                role, source = Participation.Role.PARTICIPANT, Participation.Source.WIKIDATA
+            Participation.objects.update_or_create(
+                militaire=militaire, bataille=bataille,
+                defaults={"camp": camp, "role": role, "source": source},
+            )
+            groupe = rapport["commandants" if q in commandants else "militaires"]
+            etat = "deja_lies" if q in deja_lies else "existants" if q in existants else "ajoutes"
+            groupe[etat].append({
+                "nom": militaire.nom, "camp": camp, "pk": militaire.pk,
+                "camp_nom": noms_camps[camp - 1] if camp and camp <= len(noms_camps) else "",
+                "categorie": militaire.get_categorie_display(),
+            })
+
+    from .effectifs import remplir_effectifs
+    rapport["effectifs"] = len(remplir_effectifs(bataille))
+    rapport["bataille"] = bataille
+    for groupe in ("commandants", "militaires"):
+        for etat in rapport[groupe].values():
+            etat.sort(key=lambda m: (m["camp"] or 99, m["nom"]))
+    return rapport
+
+
+def enregistrer_militaire(q, e, labels, garder_grades=False):
+    """Crée ou met à jour le militaire d'après son élément Wikidata.
+
+    garder_grades : militaire déjà doté d'une chronologie, dont les grades (fusion Wikipédia + Wikidata)
+    et la catégorie sont conservés. labels : {QID: libellé} des grades (P410), nationalités (P27), lieux (P19).
+    """
+    grades = list(dict.fromkeys(labels.get(g, g) for g in w.qids_de(e, "P410")))
+    nat_qids = w.qids_de(e, "P27")
+    naissance = w.qids_de(e, "P19")
+    communs = {
+        "nom": w.libelle(e),
+        "wikipedia_titre": w.titre_frwiki(e),
+        "description": w.description(e)[:500],
+        "image_url": w.image_commons(e),
+    }
+    if not garder_grades:
+        communs.update({
+            "date_naissance": w.date_de(e, "P569"),
+            "date_deces": w.date_de(e, "P570"),
+            "lieu_naissance": labels.get(naissance[0], "") if naissance else "",
+            "nationalites": list(dict.fromkeys(labels.get(n, n) for n in nat_qids)),
+            "grades": grades,
+            "est_marechal": any("maréchal d'empire" in g.lower() for g in grades),
+            "categorie": Militaire.categorie_depuis(grades, est_souverain=w.est_souverain(e)),
+        })
+    militaire, _ = Militaire.objects.update_or_create(wikidata_id=q, defaults=communs)
+    return militaire
+
+
+# Les 26 maréchaux d'Empire (titres fr.wikipedia ; les redirections sont suivies)
+MARECHAUX_EMPIRE = [
+    "Louis-Alexandre Berthier", "Joachim Murat", "Bon-Adrien Jeannot de Moncey", "Jean-Baptiste Jourdan",
+    "André Masséna", "Pierre Augereau", "Charles XIV Jean", "Jean-de-Dieu Soult", "Guillaume Marie-Anne Brune",
+    "Jean Lannes", "Édouard Mortier", "Michel Ney", "Louis-Nicolas Davout", "Jean-Baptiste Bessières",
+    "François Christophe Kellermann", "François Joseph Lefebvre", "Catherine-Dominique de Pérignon",
+    "Jean Mathieu Philibert Sérurier", "Claude-Victor Perrin", "Étienne Jacques Joseph Alexandre Macdonald",
+    "Nicolas-Charles Oudinot", "Auguste Frédéric Louis Viesse de Marmont", "Louis-Gabriel Suchet",
+    "Laurent de Gouvion-Saint-Cyr", "Józef Antoni Poniatowski", "Emmanuel de Grouchy",
+]
+
+
+def importer_militaires(ids, journal=print):
+    """Ajoute des militaires hors import de bataille (titres Wikipédia ou QID Wikidata).
+
+    Les participations sont reprises de Wikidata (P607 « conflit ») pour les batailles déjà en base ;
+    le camp est le camp français de la bataille si le militaire est français.
+    Renvoie (ajoutés, déjà présents, non trouvés).
+    """
+    qids = [i.upper() for i in ids if re.fullmatch(r"[Qq]\d+", i)]
+    titres = [i for i in ids if not re.fullmatch(r"[Qq]\d+", i)]
+    qid_de = w.titres_vers_qids(titres) if titres else {}
+    non_trouves = [t for t in titres if t not in qid_de]
+    qids = list(dict.fromkeys(qids + list(qid_de.values())))
+    ents = {q: e for q, e in w.entites(qids).items() if "missing" not in e}
+    non_trouves += [q for q in qids if q not in ents]
+    refs = {r for e in ents.values() for p in ("P410", "P27", "P19") for r in w.qids_de(e, p)}
+    labels = {q: w.libelle(e) for q, e in w.entites(refs, props="labels").items()} if refs else {}
+    existants = set(Militaire.objects.filter(wikidata_id__in=ents).values_list("wikidata_id", flat=True))
+    avec_chronologie = set(Militaire.objects.filter(wikidata_id__in=ents, chronologie_maj__isnull=False)
+                           .values_list("wikidata_id", flat=True))
+    batailles = {b.wikidata_id: b for b in Bataille.objects.all()}
+    ajoutes, deja = [], []
+    for q, e in ents.items():
+        m = enregistrer_militaire(q, e, labels, garder_grades=q in avec_chronologie)
+        francais = bool(set(w.qids_de(e, "P27")) & w.Q_FRANCE)
+        liees = []
+        for bq in w.qids_de(e, "P607"):
+            b = batailles.get(bq)
+            if b and not Participation.objects.filter(militaire=m, bataille=b).exists():
+                Participation.objects.create(militaire=m, bataille=b, role=Participation.Role.PARTICIPANT,
+                                             source=Participation.Source.WIKIDATA,
+                                             camp=b.camp_francais if francais else None)
+                liees.append(b.nom)
+        (deja if q in existants else ajoutes).append(m)
+        journal(f"{'déjà en base' if q in existants else 'ajouté'} : {m.nom} ({q}, {m.get_categorie_display()})"
+                + (f" — batailles : {', '.join(liees)}" if liees else ""))
+    for t in non_trouves:
+        journal(f"introuvable : {t}")
+    return ajoutes, deja, non_trouves

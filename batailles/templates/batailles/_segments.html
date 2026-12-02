@@ -1,0 +1,1 @@
+{% for s in segs %}{% if s.url %}<a href="{{ s.url }}"{% if s.local %} class="local"{% endif %}>{{ s.t }}</a>{% if s.local %} ★{% endif %}{% else %}{{ s.t }}{% endif %}{% endfor %}

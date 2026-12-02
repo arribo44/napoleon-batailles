@@ -1,0 +1,441 @@
+import re
+from datetime import datetime
+
+from django.db.models import Count, F, Min, Q
+from django.shortcuts import get_object_or_404, render
+
+from .couleurs import couleur_guerre
+from .models import Bataille, Guerre, LienPersonne, Militaire, Participation, Personne, Relation, Traite
+
+
+def _point(b, **extra):
+    return {
+        "nom": b.nom,
+        "url": b.get_absolute_url(),
+        "lat": b.latitude,
+        "lon": b.longitude,
+        "date": b.date_debut.strftime("%d/%m/%Y") if b.date_debut else "",
+        **extra,
+    }
+
+
+def accueil(request):
+    # Ordre chronologique explicite : Django ignore Meta.ordering dans les requêtes avec agrégat (Count)
+    batailles = (Bataille.objects.select_related("guerre").annotate(nb=Count("participations"))
+                 .order_by(F("date_debut").asc(nulls_last=True), "nom"))
+    # Filtre par guerre : pk, ou « aucune » pour les batailles sans guerre
+    guerre = request.GET.get("guerre", "")
+    if guerre == "aucune":
+        batailles = batailles.filter(guerre__isnull=True)
+    elif guerre.isdigit():
+        batailles = batailles.filter(guerre_id=int(guerre))
+    else:
+        guerre = ""
+    # Guerres du menu, dans l'ordre chronologique de leur première bataille
+    guerres = (Guerre.objects.annotate(nb=Count("batailles"), debut=Min("batailles__date_debut"))
+               .filter(nb__gt=0).order_by(F("debut").asc(nulls_last=True), "nom"))
+    points = [_point(b, nb=b.nb, guerre=str(b.guerre or ""), **couleur_guerre(b.guerre))
+              for b in batailles if b.a_coordonnees]
+    return render(request, "batailles/accueil.html", {
+        "batailles": batailles,
+        "points": points,
+        "nb_militaires": Militaire.objects.count(),
+        "guerres": guerres,
+        "guerre": guerre,
+        "nb_sans_guerre": Bataille.objects.filter(guerre__isnull=True).count(),
+    })
+
+
+def _date_traite(t):
+    if not t.date:
+        return ""
+    return t.date.strftime({9: "%Y", 10: "%m/%Y"}.get(t.precision, "%d/%m/%Y"))
+
+
+def _point_traite(t):
+    return {"nom": t.nom, "url": t.get_absolute_url(), "lat": t.latitude, "lon": t.longitude,
+            "date": _date_traite(t), "role": t.type_traite}
+
+
+def traites(request):
+    """Traités, paix, armistices et conventions, par guerre, dans l'ordre chronologique."""
+    tous = list(Traite.objects.select_related("guerre").prefetch_related("batailles")
+                .order_by(F("date").asc(nulls_last=True), "nom"))
+    q = request.GET.get("q", "").strip().lower()
+    if q:
+        tous = [t for t in tous if q in t.nom.lower() or q in t.lieu.lower() or q in t.type_traite.lower()]
+    guerres = {}
+    for t in tous:
+        guerres.setdefault(t.guerre, []).append(t)
+    groupes = sorted(guerres.items(), key=lambda g: min((t.date for t in g[1] if t.date), default=datetime.max.date()))
+    return render(request, "batailles/traites.html", {
+        "groupes": [{"guerre": g, "traites": ts} for g, ts in groupes],
+        "nb": len(tous), "q": q,
+        "points": [_point_traite(t) for t in tous if t.a_coordonnees],
+        "guerres_sans": Guerre.objects.filter(traites__isnull=True),
+    })
+
+
+def traite_detail(request, pk):
+    t = get_object_or_404(Traite.objects.select_related("guerre"), pk=pk)
+    fiches = {m.wikidata_id: m for m in Militaire.objects.filter(wikidata_id__in=[p["qid"] for p in t.parties])}
+    parties = [{**p, "fiche": fiches.get(p["qid"])} for p in t.parties]
+    autres = (t.guerre.traites.exclude(pk=t.pk) if t.guerre_id else Traite.objects.none())
+    return render(request, "batailles/traite_detail.html", {
+        "traite": t, "date_affichee": _date_traite(t), "parties": parties,
+        "batailles": t.batailles.order_by("date_debut"),
+        "autres": autres.order_by(F("date").asc(nulls_last=True)),
+        "points": [_point_traite(t)] if t.a_coordonnees else [],
+    })
+
+
+def bataille_detail(request, pk):
+    bataille = get_object_or_404(Bataille.objects.select_related("guerre"), pk=pk)
+    parts = bataille.participations.select_related("militaire").order_by("-role", "militaire__nom")
+    camps = []
+    for i, camp in enumerate(bataille.camps, 1):
+        camps.append({"index": i, "infobox": camp, "participants": [p for p in parts if p.camp == i]})
+    indetermines = [p for p in parts if p.camp is None]
+    return render(request, "batailles/bataille_detail.html", {
+        "bataille": bataille,
+        "camps": camps,
+        "indetermines": indetermines,
+        "traites": bataille.traites.order_by("date"),
+        "points": [_point(bataille)] if bataille.a_coordonnees else [],
+    })
+
+
+def militaires(request, souverains=False):
+    """Liste des militaires, ou des souverains (catégorie à part) si souverains=True."""
+    qs = Militaire.objects.annotate(nb=Count("participations"))
+    SOUV = Militaire.Categorie.SOUVERAIN
+    categorie = request.GET.get("categorie", "")
+    q = request.GET.get("q", "").strip()
+    if souverains:
+        qs = qs.filter(categorie=SOUV)
+        categorie = ""
+    else:
+        qs = qs.exclude(categorie=SOUV)
+        if categorie:
+            qs = qs.filter(categorie=categorie)
+    if q:
+        qs = qs.filter(Q(nom__icontains=q) | Q(description__icontains=q))
+    return render(request, "batailles/militaires.html", {
+        "titre": "Souverains" if souverains else "Militaires",
+        "souverains": souverains,
+        "militaires": qs.order_by("-nb", "nom"),
+        "categories": [c for c in Militaire.Categorie.choices if c[0] != SOUV],
+        "categorie": categorie,
+        "q": q,
+    })
+
+
+def militaire_detail(request, pk):
+    militaire = get_object_or_404(Militaire, pk=pk)
+    parts = (
+        militaire.participations.select_related("bataille", "bataille__guerre")
+        .order_by("bataille__date_debut")
+    )
+    points = [
+        _point(p.bataille, role=p.get_role_display(), camp=p.camp)
+        for p in parts if p.bataille.a_coordonnees
+    ]
+    evenements = list(militaire.evenements.select_related("bataille").prefetch_related("lieux", "personnes__militaire"))
+    chronologie = [
+        {
+            "date": e.date.isoformat(),
+            "precision": e.precision,
+            "date_fin": e.date_fin.isoformat() if e.date_fin else None,
+            "type": e.type,
+            "type_lib": e.get_type_display(),
+            "titre": e.titre,
+            "texte": e.texte,
+            "section": e.section,
+            "source": e.source,
+            "bataille_url": e.bataille.get_absolute_url() if e.bataille_id else None,
+            "date_source": e.date_source,
+            "extrait_source": e.extrait_source,
+            "personnes": [{"nom": p.nom, "url": p.url, "fiche": bool(p.militaire_id)} for p in e.personnes.all()],
+            "lieux": [{"nom": l.nom, "url": l.wikipedia_url} for l in e.lieux.all()],
+        }
+        for e in evenements
+    ]
+    entourage = _entourage(militaire, evenements)
+    return render(request, "batailles/militaire_detail.html", {
+        "militaire": militaire,
+        "participations": parts,
+        "points": points,
+        "chronologie": chronologie,
+        **entourage,
+        **_descendance(militaire),
+        "autres_liens": _autres_liens(militaire),
+    })
+
+
+NOMS_GENERATIONS = {1: "enfants", 2: "petits-enfants", 3: "arrière-petits-enfants"}
+
+
+def _nom_generation(g):
+    return NOMS_GENERATIONS.get(g, f"{g}ᵉ génération")
+
+
+def _descendance(militaire):
+    """Section familiale de l'article, avec les liens vers les fiches locales quand la personne est connue."""
+    from .fiche import generations
+
+    desc = militaire.descendance or {}
+    if not desc.get("blocs"):
+        return {"descendance": None}
+    qids = desc.get("qids", {})
+    fiches = {m.wikidata_id: m.get_absolute_url() for m in Militaire.objects.filter(wikidata_id__in=set(qids.values()))}
+
+    def segments(segs):
+        for s in segs:
+            if "w" in s:
+                q = qids.get(s["w"])
+                s["url"] = fiches.get(q) or "https://fr.wikipedia.org/wiki/" + s["w"].replace(" ", "_")
+                s["local"] = q in fiches
+        return segs
+
+    def items(lst):
+        for it in lst:
+            segments(it["segments"])
+            if it.get("generation") and it.get("personne"):
+                it["generation_nom"] = _nom_generation(it["generation"])
+            items(it.get("enfants", []))
+
+    def blocs(bs):
+        for b in bs:
+            if b["type"] == "p":
+                segments(b["segments"])
+            elif b["type"] == "liste":
+                items(b["items"])
+            elif b["type"] == "cadre":
+                segments(b["titre"])
+                blocs(b["blocs"])
+
+    blocs(desc["blocs"])
+    gens = generations(desc)
+    return {"descendance": desc,
+            "generations": [{"n": n, "nom": _nom_generation(g)} for g, n in gens.items()]}
+
+
+def _autres_liens(militaire):
+    """Liens de parenté et professionnels autour du militaire (hors filiation, déjà dans « Famille » et « Descendance »)."""
+    q = militaire.wikidata_id
+    liens = (LienPersonne.objects.filter(Q(de_id=q) | Q(vers_id=q) | Q(militaire=militaire))
+             .exclude(nature=LienPersonne.Nature.PARENT).order_by("nature", "de_nom"))
+    fiches = {m.wikidata_id: m.get_absolute_url() for m in Militaire.objects.filter(
+        wikidata_id__in={x for l in liens for x in (l.de_id, l.vers_id)})}
+    out, vus = [], set()
+    for l in liens:
+        cle = (l.de_id, l.vers_id, l.libelle)
+        if cle in vus:
+            continue
+        vus.add(cle)
+        out.append({"lien": l, "de": "d'" if re.match(r"[AEÉÈIOUYH]", l.vers_nom) else "de ", "de_url": fiches.get(l.de_id) or (f"https://www.wikidata.org/wiki/{l.de_id}" if l.de_id.startswith("Q") else ""),
+                    "vers_url": fiches.get(l.vers_id) or (f"https://www.wikidata.org/wiki/{l.vers_id}" if l.vers_id.startswith("Q") else "")})
+    return out
+
+
+def _entourage(militaire, evenements):
+    """Lieux (carte de vie) et personnes liés au militaire."""
+    # Dates des événements qui citent chaque lieu
+    dates_par_lieu = {}
+    for e in evenements:
+        for l in e.lieux.all():
+            dates_par_lieu.setdefault(l.pk, []).append(e.date)
+
+    par_lieu = {}
+    for lm in militaire.lieux.select_related("lieu"):
+        l = lm.lieu
+        d = par_lieu.setdefault(l.pk, {"lieu": l, "types": [], "mentions": 0, "via": ""})
+        d["types"].append(lm.type)
+        d["mentions"] = max(d["mentions"], lm.nb_mentions)
+        if lm.via:
+            d["via"] = lm.via
+    points_vie, territoires = [], []
+    for pk, d in par_lieu.items():
+        l, dates = d["lieu"], sorted(dates_par_lieu.get(pk, []))
+        if l.est_territoire or l.latitude is None:
+            territoires.append(d)
+            continue
+        points_vie.append({
+            "nom": l.nom, "url": l.wikipedia_url, "lat": l.latitude, "lon": l.longitude,
+            "type_lieu": l.type_lieu, "types": d["types"], "mentions": d["mentions"], "via": d["via"],
+            "annees": sorted({x.year for x in dates}),
+            "premiere_date": dates[0].isoformat() if dates else None,
+        })
+    territoires.sort(key=lambda d: (-d["mentions"], d["lieu"].nom))
+    # Ordre de la liste sous la carte : chronologique (première date de mention), puis alphabétique
+    points_vie.sort(key=lambda p: (p["premiere_date"] or "9999", p["nom"].lower()))
+    for i, p in enumerate(points_vie):
+        p["index"] = i
+
+    relations = militaire.relations.select_related("personne", "personne__militaire")
+    famille = [r for r in relations if r.type != Relation.Type.CITEE]
+    citees = sorted((r for r in relations if r.type == Relation.Type.CITEE),
+                    key=lambda r: (-r.nb_mentions, r.personne.nom))
+    return {
+        "points_vie": points_vie,
+        "territoires": territoires,
+        "famille": famille,
+        "personnes_citees": citees,
+    }
+
+
+# --------------------------------------------------------------------------- statistiques
+
+def _somme(effectifs, *categories):
+    """(min, max, nombre de lignes) cumulés pour les catégories données."""
+    lignes = [e for e in effectifs if e.categorie in categories]
+    return sum(e.valeur_min for e in lignes), sum(e.valeur_max for e in lignes), len(lignes)
+
+
+def _bilan_camp(effectifs):
+    from .models import Effectif
+    C = Effectif.Categorie
+    hommes = _somme(effectifs, C.HOMMES)
+    morts, blesses, mb = _somme(effectifs, C.MORTS), _somme(effectifs, C.BLESSES), _somme(effectifs, C.MORTS_BLESSES)
+    disparus, prisonniers, sans_detail = _somme(effectifs, C.DISPARUS), _somme(effectifs, C.PRISONNIERS), _somme(effectifs, C.PERTES)
+    detail = [morts, blesses, mb, disparus, prisonniers]
+    # Pertes totales = morts + blessés + (morts ou blessés) + disparus + prisonniers, ou le total sans détail
+    if any(n for _, _, n in detail):
+        pertes = (sum(d[0] for d in detail), sum(d[1] for d in detail))
+    else:
+        pertes = sans_detail[:2]
+    # Incomplet : on ne connaît ni les blessés (séparés ou cumulés aux morts) ni un total
+    incomplet = bool(pertes[1]) and not (blesses[2] or mb[2] or sans_detail[2])
+    def v(t):
+        return {"min": t[0], "max": t[1]} if (t[0] or t[1]) else None
+    taux = None
+    if hommes[0] and pertes[1]:
+        taux = {"min": round(100 * pertes[0] / hommes[1], 1), "max": round(100 * pertes[1] / hommes[0], 1)}
+    return {
+        "hommes": v(hommes), "renforts": v(_somme(effectifs, C.RENFORTS)), "canons": v(_somme(effectifs, C.CANONS)),
+        "morts": v(morts), "blesses": v(blesses), "morts_blesses": v(mb), "disparus": v(disparus),
+        "prisonniers": v(prisonniers), "pertes": v(pertes), "taux": taux, "incomplet": incomplet,
+    }
+
+
+def statistiques(request):
+    from .models import Effectif
+    batailles = (Bataille.objects.filter(effectifs__isnull=False).distinct()
+                 .select_related("guerre").prefetch_related("effectifs").order_by("date_debut"))
+    lignes, totaux = [], {"france": {"hommes": [0, 0], "pertes": [0, 0]}, "adversaires": {"hommes": [0, 0], "pertes": [0, 0]}}
+    for b in batailles:
+        par_camp = {}
+        for e in b.effectifs.all():
+            par_camp.setdefault(e.camp, []).append(e)
+        camps = {}
+        for camp, eff in par_camp.items():
+            cote = "france" if camp == b.camp_francais else "adversaires" if b.camp_francais else f"camp{camp}"
+            camps[cote] = _bilan_camp(eff)
+            camps[cote]["belligerants"] = (b.camps[camp - 1].get("belligérants", "") if camp <= len(b.camps) else "").replace("\n", ", ")
+        for cote in ("france", "adversaires"):
+            for cle in ("hommes", "pertes"):
+                if camps.get(cote, {}).get(cle):
+                    totaux[cote][cle][0] += camps[cote][cle]["min"]
+                    totaux[cote][cle][1] += camps[cote][cle]["max"]
+        lignes.append({
+            "nom": b.nom, "url": b.get_absolute_url(), "date": b.date_debut.isoformat() if b.date_debut else "",
+            "annee": b.date_debut.year if b.date_debut else "", "guerre": str(b.guerre or ""),
+            "france": camps.get("france"), "adversaires": camps.get("adversaires"),
+        })
+    a_verifier = Effectif.objects.filter(a_verifier=True).select_related("bataille")
+    deces = _stats_deces()
+    return render(request, "batailles/statistiques.html", {
+        "deces": deces,
+        "lignes": lignes,
+        "totaux": totaux,
+        "nb_batailles": len(lignes),
+        "nb_sans_camp": sum(1 for b in batailles if not b.camp_francais),
+        "a_verifier": a_verifier,
+        "donnees_stats": {"batailles": lignes, "deces": [
+            {"type": d["type"], "libelle": d["libelle"], "n": d["n"], "pct": d["pct"],
+             "noms": [m["nom"] for m in d["militaires"]]} for d in deces["types"]]},
+    })
+
+
+VIOLENTES = ("combat", "execute", "assassine", "duel", "suicide")
+
+
+def _stats_deces():
+    """Militaires (hors souverains) par type de décès, avec le détail par catégorie."""
+    T, C = Militaire.TypeDeces, Militaire.Categorie
+    militaires = list(Militaire.objects.exclude(categorie=C.SOUVERAIN).order_by("date_deces", "nom"))
+    analyses = [m for m in militaires if m.type_deces]
+    categories = [c for c in C.choices if c[0] != C.SOUVERAIN]
+    types = []
+    for valeur, libelle in T.choices:
+        ms = [m for m in analyses if m.type_deces == valeur]
+        if not ms:
+            continue
+        types.append({
+            "type": valeur, "libelle": libelle, "n": len(ms),
+            "pct": round(100 * len(ms) / len(analyses), 1),
+            "par_categorie": [sum(1 for m in ms if m.categorie == c) for c, _ in categories],
+            "militaires": [{"nom": m.nom, "url": m.get_absolute_url(), "cause": m.cause_deces,
+                            "annee": m.date_deces.year if m.date_deces else "", "justification": m.deces_justification}
+                           for m in ms],
+        })
+    connus = [m for m in analyses if m.type_deces != T.INCONNU]
+    violentes = [m for m in connus if m.type_deces in VIOLENTES]
+    return {
+        "types": types,
+        "categories": [lib for _, lib in categories],
+        "total_categories": [sum(1 for m in analyses if m.categorie == c) for c, _ in categories],
+        "nb": len(militaires), "nb_analyses": len(analyses), "nb_connus": len(connus),
+        "nb_violentes": len(violentes),
+        "pct_violentes": round(100 * len(violentes) / len(connus), 1) if connus else 0,
+        "nb_combat": sum(1 for m in connus if m.type_deces == T.COMBAT),
+        "nb_execute": sum(1 for m in connus if m.type_deces == T.EXECUTE),
+    }
+
+
+def reseau(request):
+    """Réseau d'une personne (graphe Kùzu) : liste des personnes, puis graphe de la personne choisie."""
+    from . import graphe as g
+
+    chemin = g.CHEMIN_DEFAUT
+    if not chemin.exists():
+        g.construire_graphe(chemin, journal=lambda *a: None)
+    id_ = request.GET.get("personne", "").strip()
+    try:
+        profondeur = min(max(int(request.GET.get("profondeur", 1)), 1), 3)
+    except ValueError:
+        profondeur = 1
+    # Formulaire envoyé (profondeur présente) : les cases décochées comptent ; sinon tous les types
+    types = [t for t in g.TYPES if t in request.GET.getlist("type")] if "profondeur" in request.GET else list(g.TYPES)
+
+    # Liste finie, choisie dans l'admin (case « dans la liste Réseau » des militaires et des personnes)
+    choisis = set(Militaire.objects.filter(dans_reseau=True).values_list("wikidata_id", flat=True))
+    choisis |= set(Personne.objects.filter(dans_reseau=True).values_list("wikidata_id", flat=True))
+    with g.Graphe(chemin) as graphe:
+        tous = graphe.personnes()
+        resultat = None
+        # Toute personne du graphe reste consultable (double-clic dans le graphe), même hors de la liste
+        if id_ and any(p["id"] == id_ for p in tous):
+            resultat = g.ajouter_raisons(graphe.explorer(id_, profondeur, types))
+    personnes = [p for p in tous if p["id"] in choisis]
+
+    contexte = {"personnes": personnes, "nb_graphe": len(tous), "resultat": resultat, "profondeur": profondeur, "types": types,
+                "types_choix": [("famille", "Famille"), ("mariage", "Mariage"), ("professionnel", "Liens professionnels"),
+                                ("commandement", "Sous les ordres de"), ("bataille", "Batailles communes")],
+                "inconnue": id_ if id_ and resultat is None else "",
+                "construit_le": datetime.fromtimestamp(chemin.stat().st_mtime)}
+    if resultat:
+        noeuds = resultat["noeuds"].values()
+        contexte["centre"] = resultat["noeuds"][resultat["centre"]]
+        contexte["niveaux"] = [
+            {"profondeur": d,
+             "personnes": sorted((n for n in noeuds if n["genre"] == "personne" and n["profondeur"] == d),
+                                 key=lambda n: n["nom"]),
+             "batailles": sorted((n for n in noeuds if n["genre"] == "bataille" and n["profondeur"] == d),
+                                 key=lambda n: n["date"])}
+            for d in range(1, profondeur + 1)
+        ]
+        contexte["niveaux"] = [n for n in contexte["niveaux"] if n["personnes"] or n["batailles"]]
+        contexte["nb_personnes"] = sum(len(n["personnes"]) for n in contexte["niveaux"])
+        contexte["nb_batailles"] = sum(len(n["batailles"]) for n in contexte["niveaux"])
+    return render(request, "batailles/reseau.html", contexte)

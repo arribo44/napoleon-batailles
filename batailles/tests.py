@@ -1,0 +1,590 @@
+from django.test import TestCase
+
+from . import wikimedia as w
+from .importation import _camp_par_nationalite
+from .models import Militaire
+
+HTML = """<div class="infobox_v3"><table><caption>Informations générales</caption>
+<tr><th>Date</th><td><time datetime="1806-10-14">14 octobre 1806</time></td></tr>
+<tr><th>Issue</th><td>Victoire française<sup class="reference">[1]</sup></td></tr></table>
+<table><caption>Belligérants</caption><tr><td class="data"><a href="/wiki/Premier_Empire">Empire français</a></td>
+<td class="data"><a href="/wiki/Royaume_de_Prusse">Prusse</a></td></tr></table>
+<table><caption>Commandants</caption><tr><td class="data"><a href="/wiki/Napol%C3%A9on_Ier">Napoléon</a><br>
+<a href="/wiki/Fichier:X.svg">x</a></td><td class="data">Hohenlohe</td></tr></table>
+<p class="bloc"><a href="/wiki/Quatri%C3%A8me_Coalition">Quatrième Coalition</a></p></div>"""
+
+
+class InfoboxTests(TestCase):
+    def test_parser(self):
+        ib = w.parser_infobox(HTML)
+        self.assertEqual(ib["general"]["Date"]["dates"], ["1806-10-14"])
+        self.assertEqual(ib["general"]["Issue"]["texte"], "Victoire française")
+        self.assertEqual(len(ib["camps"]), 2)
+        self.assertEqual(ib["camps"][0]["commandants"]["liens"], ["Napoléon Ier"])
+        self.assertEqual(ib["camps"][1]["commandants"]["liens"], [])
+        self.assertEqual(ib["guerre_liens"], ["Quatrième Coalition"])
+
+    def test_date_wikidata_precision_annee(self):
+        ent = {"claims": {"P569": [{"rank": "normal", "mainsnak": {"snaktype": "value", "datavalue": {
+            "value": {"time": "+1769-00-00T00:00:00Z", "precision": 9}}}}]}}
+        self.assertEqual(w.date_de(ent, "P569").isoformat(), "1769-01-01")
+
+
+class CampTests(TestCase):
+    def test_france_equivalences(self):
+        # Q142 (France) doit correspondre au belligérant « Premier Empire » (Q71084)
+        self.assertEqual(_camp_par_nationalite(["Q142"], [{"Q71084"}, {"Q27306"}]), 1)
+        self.assertEqual(_camp_par_nationalite(["Q27306"], [{"Q71084"}, {"Q27306"}]), 2)
+        self.assertIsNone(_camp_par_nationalite(["Q36"], [{"Q71084"}, {"Q27306"}]))
+
+    def test_categorie(self):
+        C = Militaire.Categorie
+        self.assertEqual(Militaire.categorie_depuis(["maréchal d'Empire", "général"]), C.MARECHAL)
+        self.assertEqual(Militaire.categorie_depuis(["général de division"], est_souverain=True), C.SOUVERAIN)
+        self.assertEqual(Militaire.categorie_depuis(["generalfeldmarschall"]), C.GENERAL)
+        self.assertEqual(Militaire.categorie_depuis(["colonel"]), C.AUTRE)
+
+
+class ChronologieTests(TestCase):
+    HTML = """<div class="mw-parser-output"><p>Résumé introductif le <time datetime="1763-01-26">26 janvier 1763</time>, ignoré.</p>
+    <div class="mw-heading"><h2>Jeunesse</h2></div>
+    <p>Son père mourut le <time datetime="1780-03-31">31 mars 1780</time><sup class="reference">[3]</sup>, laissant sa famille démunie. Phrase sans aucune date ici présente.
+    En 1788, son régiment est envoyé à Grenoble, puis en <time datetime="1789-08">août 1789</time> ailleurs.
+    Il est promu le 7 février 1790 adjudant sous-officier du régiment.</p>
+    <div class="mw-heading"><h2>Notes et références</h2></div><p>Article consulté le <time datetime="2020-01-01">1er janvier 2020</time> sur le site.</p></div>"""
+
+    def test_phrases_datees(self):
+        from datetime import date
+        from .chronologie import phrases_datees
+        res = phrases_datees(self.HTML)
+        self.assertEqual([(d, p) for d, p, _, _ in res],
+                         [(date(1780, 3, 31), 11), (date(1788, 1, 1), 9), (date(1790, 2, 7), 11)])
+        self.assertNotIn("[3]", res[0][2])
+        self.assertEqual(res[0][3], "Jeunesse")
+
+
+class CarriereTests(TestCase):
+    MOTS = {"jean", "baptiste", "bernadotte", "charles", "xiv", "de", "suede"}
+
+    def nominations(self, phrase, date):
+        import datetime
+        from .carriere import extraire_nominations
+        d = datetime.date.fromisoformat(date)
+        return [(n["type"], n["libelle"], n["date"].isoformat())
+                for n in extraire_nominations(phrase, d, 11, self.MOTS)]
+
+    def test_deux_grades_une_phrase(self):
+        self.assertEqual(
+            self.nominations("Le ⟦1785-06-16⟧16 juin 1785, Bernadotte est promu caporal, puis sergent le ⟦1785-08-31⟧31 août.", "1785-06-16"),
+            [("grade", "caporal", "1785-06-16"), ("grade", "sergent", "1785-08-31")])
+
+    def test_glose_et_date_suivante(self):
+        self.assertEqual(
+            self.nominations("Bernadotte reçoit les épaulettes de chef de brigade (colonel) le ⟦1794-04-04⟧4 avril 1794.", "1794-04-04"),
+            [("grade", "chef de brigade", "1794-04-04")])
+
+    def test_date_de_la_proposition(self):
+        res = self.nominations("Le ⟦1800-01-24⟧24 janvier 1800, il est nommé conseiller d'État à la section de la guerre, "
+                               "puis désigné le 18 avril suivant au poste de commandant en chef de l'armée de l'Ouest.", "1800-01-24")
+        self.assertEqual(res, [("fonction", "conseiller d'État", "1800-01-24"),
+                               ("fonction", "commandant en chef de l'armée de l'Ouest", "1800-04-18")])
+
+    def test_autre_personne(self):
+        self.assertEqual(self.nominations("Charles XIII devint roi de Norvège sous le nom de Charles II.", "1814-11-04"), [])
+        self.assertEqual(self.nominations("Il vainquit le maréchal Oudinot puis le général de division Dupont.", "1813-08-23"), [])
+        self.assertEqual(self.nominations("Il est nommé gouverneur du Hanovre, avant la proclamation de Napoléon comme empereur des Français.", "1804-05-14"),
+                         [("fonction", "gouverneur du Hanovre", "1804-05-14")])
+
+    def test_normalisation_wikidata(self):
+        from .carriere import normaliser_grade
+        self.assertEqual(normaliser_grade("Nommé maréchal d'Empire")[0], "maréchal d'Empire")
+        self.assertEqual(normaliser_grade("Grands officiers de l'Empire français"), (None, None))
+
+    def test_distinctions_enchainees(self):
+        self.assertEqual(
+            self.nominations("Il fut fait grand-officier de la Légion d'honneur le ⟦1804-07-12⟧12 juillet 1804 "
+                             "et grand-aigle de l'ordre le ⟦1805-02-02⟧2 février 1805.", "1804-07-12"),
+            [("distinction", "grand-officier de la Légion d'honneur", "1804-07-12"),
+             ("distinction", "grand-aigle de la Légion d'honneur", "1805-02-02")])
+
+
+class CarriereNeyDavoutTests(TestCase):
+    DAVOUT = {"louis", "nicolas", "davout"}
+
+    def nominations(self, phrase, date, mots):
+        import datetime
+        from .carriere import extraire_nominations
+        d = datetime.date.fromisoformat(date)
+        return [(n["type"], n["libelle"], n["date"].isoformat()) for n in extraire_nominations(phrase, d, 11, mots)]
+
+    def test_titre_d_un_autre(self):
+        # Article de Davout : le titre revient à Bernadotte
+        self.assertEqual(self.nominations(
+            "Davout est chargé de faire occuper la Poméranie suédoise, provoquant une crise avec la Suède alors "
+            "dirigée par Bernadotte, nouvellement élu prince héritier de Suède sous le nom de Charles Jean.",
+            "1812-02-01", self.DAVOUT), [])
+
+    def test_grade_d_un_autre_participiale(self):
+        # Article de Lannes : le lieutenant est Pouzet, pas Lannes
+        self.assertEqual(self.nominations(
+            "Il est élu sous-lieutenant de ce bataillon le ⟦1792-06-20⟧20 juin de cette même année, "
+            "le lieutenant en étant le futur général Pouzet.", "1792-06-20", {"jean", "lannes"}),
+            [("grade", "sous-lieutenant", "1792-06-20")])
+
+    def test_titres_d_apostrophe_et_fait(self):
+        self.assertEqual(self.nominations(
+            "Davout est fait duc d'Auerstaedt par lettres patentes du ⟦1808-07-02⟧2 juillet 1808 et prince "
+            "d'Eckmühl par lettres patentes du ⟦1809-08-15⟧15 août 1809.", "1808-07-02", self.DAVOUT),
+            [("titre", "duc d'Auerstaedt", "1808-07-02"), ("titre", "prince d'Eckmühl", "1809-08-15")])
+        self.assertEqual(self.nominations("Davout est quant à lui fait duc d'Auerstaedt le ⟦1808-03-01⟧1er mars 1808.",
+                                          "1808-03-01", self.DAVOUT), [("titre", "duc d'Auerstaedt", "1808-03-01")])
+
+    def test_voix_active(self):
+        self.assertEqual(self.nominations(
+            "L'Empereur nomme dès son retour à Paris, le ⟦1815-03-20⟧20 mars 1815, le maréchal Davout au poste de "
+            "ministre de la Guerre.", "1815-03-20", self.DAVOUT), [("fonction", "ministre de la Guerre", "1815-03-20")])
+
+    def test_election(self):
+        self.assertEqual(self.nominations(
+            "Il s'enrôle en tant que volontaire et est élu le ⟦1791-09-26⟧26 septembre 1791 lieutenant-colonel "
+            "du 3e bataillon de volontaires de l'Yonne.", "1791-09-26", self.DAVOUT),
+            [("grade", "lieutenant-colonel", "1791-09-26")])
+
+    def test_ligne_etats_de_service(self):
+        from .carriere import extraire_ligne_service
+        self.assertEqual(extraire_ligne_service("29 octobre 1792 : Sous-lieutenant au 5e hussards")["grade"], "sous-lieutenant")
+        self.assertEqual(extraire_ligne_service("15 octobre 1794 : Adjudant général chef de brigade à l'armée de Sambre et Meuse")["grade"],
+                         "chef de brigade")
+        self.assertEqual(extraire_ligne_service("8 février 1813 : Prince de la Moskowa")["type"], "titre")
+        self.assertEqual(extraire_ligne_service("3 février 1793 : Aide de camp du général de division Lamarche")["type"], "fonction")
+        self.assertEqual(extraire_ligne_service("1er avril 1792 : Maréchal des logis chef")["grade"], "maréchal des logis-chef")
+        self.assertIsNone(extraire_ligne_service("Il remporte la bataille : une victoire décisive"))
+
+
+class EffectifsTests(TestCase):
+    def analyser(self, texte, section):
+        from .effectifs import analyser
+        return [(r["categorie"], r["valeur_min"], r["valeur_max"]) for r in analyser(texte, section)]
+
+    def test_forces(self):
+        self.assertEqual(self.analyser("75 000\n139 canons", "forces"), [("hommes", 75000, 75000), ("canons", 139, 139)])
+        self.assertEqual(self.analyser("41 000 hommes en renfort (non-engagés)", "forces"), [("renforts", 41000, 41000)])
+        self.assertEqual(self.analyser("environ 30 000 fantassins dont 8 000 cavaliers", "forces"), [("hommes", 30000, 30000)])
+        self.assertEqual(self.analyser("Le 6e corps : 20 000 hommes", "forces"), [("hommes", 20000, 20000)])
+
+    def test_pertes(self):
+        self.assertEqual(self.analyser("10 000 – 12 000 morts", "pertes"), [("morts", 10000, 12000)])
+        self.assertEqual(self.analyser("13 000 morts ou blessés", "pertes"), [("morts_blesses", 13000, 13000)])
+        self.assertEqual(self.analyser("11 500 prisonniers 180 canons", "pertes"),
+                         [("prisonniers", 11500, 11500), ("canons_perdus", 180, 180)])
+        self.assertEqual(self.analyser("45 à 50 drapeaux", "pertes"), [("drapeaux", 45, 50)])
+        self.assertEqual(self.analyser("Tués : 1 200", "pertes"), [("morts", 1200, 1200)])
+        self.assertEqual(self.analyser("8 000 morts, blessés ou prisonniers", "pertes"), [("pertes", 8000, 8000)])
+
+
+class CarriereMoreauTests(TestCase):
+    MOREAU = {"jean", "victor", "marie", "moreau"}
+
+    def nominations(self, phrase, date):
+        import datetime
+        from .carriere import extraire_nominations
+        return [(n["type"], n["libelle"], n["date"].isoformat())
+                for n in extraire_nominations(phrase, datetime.date.fromisoformat(date), 11, self.MOREAU)]
+
+    def test_promotion_comme(self):
+        self.assertEqual(self.nominations(
+            "À la fin de l'année 1793 le ⟦12-20⟧20 décembre, la bonne conduite de son bataillon lui assurent une "
+            "promotion comme général de brigade, en même temps que Napoléon Bonaparte.", "1793-12-20"),
+            [("grade", "général de brigade", "1793-12-20")])
+
+    def test_pronom_complement(self):
+        self.assertEqual(self.nominations(
+            "Carnot, réputé pour avoir bon œil, le promeut général de division le ⟦1794-04-14⟧14 avril 1794, "
+            "et lui donne le commandement de l'aile droite.", "1794-04-14"),
+            [("grade", "général de division", "1794-04-14")])
+
+
+class GrapheTests(TestCase):
+    """Graphe Kùzu : Ney (fils de Pierre Ney) sert sous Napoléon à Eylau, contre Bennigsen."""
+
+    def setUp(self):
+        import datetime
+        import tempfile
+        from .models import Bataille, Evenement, Participation, Personne, Relation
+
+        self.dossier = tempfile.TemporaryDirectory()
+        self.chemin = f"{self.dossier.name}/graphe.kuzu"
+        eylau = Bataille.objects.create(
+            nom="Bataille d'Eylau", wikidata_id="Q1", wikipedia_titre="Bataille d'Eylau",
+            date_debut=datetime.date(1807, 2, 7),
+            camps=[{"commandants": "• Napoléon\n• Michel Ney"}, {"commandants": "• Levin August von Bennigsen"}])
+        m = lambda q, nom, **kw: Militaire.objects.create(nom=nom, wikidata_id=q, **kw)
+        napoleon = m("Q517", "Napoléon Ier", wikipedia_titre="Napoléon Ier", categorie=Militaire.Categorie.SOUVERAIN)
+        ney = m("Q40756", "Michel Ney", wikipedia_titre="Michel Ney")
+        bennigsen = m("Q2", "Levin August Gottlieb Theophil von Bennigsen")
+        soldat = m("Q3", "Soldat russe")
+        C = Participation.Role.COMMANDANT
+        for mil, camp, role in ((napoleon, 1, C), (ney, 1, C), (bennigsen, 2, C), (soldat, 2, "participant")):
+            Participation.objects.create(militaire=mil, bataille=eylau, camp=camp, role=role, source="infobox")
+        pere = Personne.objects.create(nom="Pierre Ney", wikidata_id="Q10")
+        Relation.objects.create(militaire=ney, personne=pere, type=Relation.Type.PARENT)
+        Evenement.objects.create(militaire=napoleon, date=datetime.date(1810, 4, 1), type=Evenement.Type.FAMILLE,
+                                 titre="Mariage avec Marie-Louise d'Autriche", source="wikidata")
+
+    def tearDown(self):
+        self.dossier.cleanup()
+
+    def explorer(self, profondeur, types):
+        from .graphe import Graphe, construire_graphe
+        construire_graphe(self.chemin, journal=lambda *a: None)
+        r = Graphe(self.chemin).explorer("Q40756", profondeur, types)
+        return r, {i: n["profondeur"] for i, n in r["noeuds"].items() if n["genre"] == "personne"}
+
+    def test_commandement_et_famille(self):
+        r, niveaux = self.explorer(1, ["famille", "commandement"])
+        self.assertEqual(niveaux, {"Q40756": 0, "Q517": 1, "Q10": 1})
+        lien = next(l for l in r["liens"] if l["type"] == "commandement")
+        self.assertEqual((lien["de"], lien["vers"], lien["batailles"]),
+                         ("Q40756", "Q517", [("Bataille d'Eylau", "1807-02-07")]))
+
+    def test_profondeur_et_mariage(self):
+        _, niveaux = self.explorer(2, ["commandement", "mariage"])
+        self.assertEqual(niveaux, {"Q40756": 0, "Q517": 1, "nom:Marie-Louise d'Autriche": 2})
+
+    def test_bataille_et_chef_adverse(self):
+        from .graphe import raisons
+        r, niveaux = self.explorer(1, ["bataille", "commandement"])
+        self.assertEqual(set(niveaux), {"Q40756", "Q517", "Q2", "Q3"})
+        # Chef du camp 2 reconnu malgré un nom plus long que dans l'infobox
+        from .graphe import Graphe
+        self.assertEqual(Graphe(self.chemin).requete(
+            "MATCH (a:Personne {id:'Q3'})-[r:SOUS_ORDRES]->(b:Personne) RETURN b.id, r.bataille"),
+            [["Q2", "Bataille d'Eylau"]])
+        self.assertEqual(raisons(r, "Q2"), ["Eylau 1807 : contre Michel Ney"])
+
+    def test_page_reseau(self):
+        from unittest import mock
+        from django.urls import reverse
+        from . import graphe
+        with mock.patch.object(graphe, "CHEMIN_DEFAUT", graphe.Path(self.chemin)):
+            liste = self.client.get(reverse("reseau"))  # construit le graphe s'il manque
+            self.assertContains(liste, "Aucune personne n'est encore choisie")
+            Militaire.objects.filter(wikidata_id="Q40756").update(dans_reseau=True)
+            liste = self.client.get(reverse("reseau"))
+            self.assertContains(liste, "?personne=Q40756")
+            self.assertNotContains(liste, "?personne=Q517")  # Napoléon non coché
+            page = self.client.get(reverse("reseau"), {"personne": "Q40756", "profondeur": "1", "type": "commandement"})
+            self.assertContains(page, "Réseau de")
+            self.assertContains(page, "commande Michel Ney (Eylau 1807)")
+            self.assertEqual(set(page.context["resultat"]["noeuds"]), {"Q40756", "Q517"})  # pas la famille
+            self.assertContains(self.client.get(reverse("reseau"), {"personne": "Q999"}), "Personne introuvable")
+
+    def test_admin_liste_reseau(self):
+        from django.contrib.auth.models import User
+        self.client.force_login(User.objects.create_superuser("admin", "", "x"))
+        for url in ("/admin/batailles/militaire/", "/admin/batailles/personne/?relations__type__exact=parent"):
+            self.assertContains(self.client.get(url), "dans_reseau")
+        # Action groupée « Ajouter à la liste Réseau »
+        ids = list(Militaire.objects.values_list("pk", flat=True))
+        self.client.post("/admin/batailles/militaire/", {"action": "ajouter_au_reseau", "_selected_action": ids})
+        self.assertEqual(Militaire.objects.filter(dans_reseau=True).count(), len(ids))
+
+
+class CommandeChronologieTests(TestCase):
+    """construire_chronologie passe les militaires déjà traités, sauf avec --force."""
+
+    def setUp(self):
+        from django.utils import timezone
+        maintenant = timezone.now()
+        self.neuf = Militaire.objects.create(nom="Neuf", wikidata_id="Q1")
+        self.chrono = Militaire.objects.create(nom="Chrono", wikidata_id="Q2", chronologie_maj=maintenant)
+        self.complet = Militaire.objects.create(nom="Complet", wikidata_id="Q3", chronologie_maj=maintenant,
+                                                entourage_maj=maintenant)
+
+    def traites(self, *args):
+        from io import StringIO
+        from unittest import mock
+        from django.core.management import call_command
+        with mock.patch("batailles.management.commands.construire_chronologie.construire_chronologie") as c:
+            call_command("construire_chronologie", *args, stdout=StringIO())
+        return {appel.args[0].nom for appel in c.call_args_list}
+
+    def test_passe_les_deja_traites(self):
+        self.assertEqual(self.traites("--tous"), {"Neuf"})
+        self.assertEqual(self.traites("--tous", "--entourage"), {"Neuf", "Chrono"})
+        self.assertEqual(self.traites("Q3"), set())
+        self.assertEqual(self.traites("--tous", "--force"), {"Neuf", "Chrono", "Complet"})
+        self.assertEqual(self.traites("Q3", "--entourage", "--force"), {"Complet"})
+
+
+class FicheTests(TestCase):
+    """Type de décès, descendance et liens tirés de la section familiale (sans appel réseau)."""
+
+    RESUME = """<div class="mw-parser-output"><p>{}</p>
+    <div class="mw-heading"><h2>Biographie</h2></div><p>Il naît le <time datetime="1769-01-10">10 janvier 1769</time>.</p></div>"""
+
+    def _militaire(self, **kw):
+        from datetime import date
+        return Militaire.objects.create(nom=kw.pop("nom", "Michel Ney"), wikidata_id=kw.pop("q", "Q40756"),
+                                        date_deces=kw.pop("deces", date(1815, 12, 7)), **kw)
+
+    def test_fusille_d_apres_le_resume(self):
+        from .fiche import classer_deces
+        m = self._militaire()
+        html = self.RESUME.format("Michel Ney, né en 1769 à Sarrelouis et mort fusillé le 7 décembre 1815 à Paris, est un maréchal.")
+        type_, cause, justif = classer_deces(m, {}, html, {})
+        self.assertEqual(type_, Militaire.TypeDeces.EXECUTE)
+        self.assertIn("fusillé", cause)
+        self.assertIn("résumé", justif)
+
+    def test_article_prime_sur_wikidata_naturel(self):
+        # Lannes : Wikidata dit « causes naturelles », l'article dit « à la suite des blessures reçues à Essling »
+        from datetime import date
+        from .fiche import classer_deces
+        m = self._militaire(nom="Jean Lannes", q="Q273032", deces=date(1809, 5, 31))
+        ent = {"claims": {"P1196": [{"rank": "normal", "mainsnak": {"snaktype": "value", "datavalue": {"value": {"id": "Q3739104"}}}}]}}
+        html = self.RESUME.format("Jean Lannes, mort le 31 mai 1809 sur l'île de Lobau, à la suite des blessures reçues à la bataille d'Essling, est un général.")
+        type_, _, _ = classer_deces(m, ent, html, {"Q3739104": "causes naturelles"})
+        self.assertEqual(type_, Militaire.TypeDeces.COMBAT)
+        type_, cause, _ = classer_deces(m, ent, self.RESUME.format("Jean Lannes est un général."), {"Q3739104": "causes naturelles"})
+        self.assertEqual((type_, cause), (Militaire.TypeDeces.NATURELLE, "causes naturelles"))
+
+    def test_bataille_peu_avant_la_mort(self):
+        from datetime import date
+        from .fiche import classer_deces
+        from .models import Bataille, Participation
+        m = self._militaire(nom="Jean Lannes", q="Q273032", deces=date(1809, 5, 31))
+        b = Bataille.objects.create(nom="Bataille d'Essling", wikidata_id="Q1", wikipedia_titre="Bataille d'Essling",
+                                    date_debut=date(1809, 5, 21))
+        Participation.objects.create(militaire=m, bataille=b, source="infobox")
+        type_, cause, justif = classer_deces(m, {}, self.RESUME.format("Jean Lannes est un général."), {})
+        self.assertEqual(type_, Militaire.TypeDeces.COMBAT)
+        self.assertIn("10 jours après la bataille d'Essling", justif)
+
+    FAMILLE = """<div class="mw-parser-output"><div class="mw-heading"><h2>Biographie</h2></div><p>Texte.</p>
+    <div class="mw-heading"><h3>Mariage et descendance</h3></div>
+    <p>Il épouse <a href="/wiki/Agla%C3%A9_Augui%C3%A9">Aglaé Auguié</a> (1782-1854), dame du palais de l'impératrice <a href="/wiki/Jos%C3%A9phine_de_Beauharnais">Joséphine</a> de 1804 à 1810 :</p>
+    <ul><li>nièce de <a href="/wiki/Madame_Campan">Madame Campan</a> ;</li>
+    <li>sœur d'Adèle Auguié (1784-1813), dame de compagnie de la <a href="/wiki/Hortense_de_Beauharnais">reine Hortense</a> et épouse du général <a href="/wiki/Armand_Louis_Debroc">Armand Louis Debroc</a>.</li></ul>
+    <p>De son mariage avec Aglaé, naissent deux fils :</p>
+    <ol><li><a href="/wiki/Napol%C3%A9on_Joseph_Ney">Napoléon Joseph Ney</a> (1803-1857), prince ;
+      <ul><li>Ensemble, ils eurent :<ul><li>Jeanne (1830-1890), religieuse.</li></ul></li></ul></li>
+    <li><a href="/wiki/Edgar_Ney">Edgar Ney</a> (1812-1882).</li></ol>
+    <div class="mw-heading"><h2>Hommages</h2></div><p>Statue.</p></div>"""
+    QIDS = {"Aglaé Auguié": "Q1", "Joséphine de Beauharnais": "Q2", "Madame Campan": "Q3", "Hortense de Beauharnais": "Q4",
+            "Armand Louis Debroc": "Q5", "Napoléon Joseph Ney": "Q6", "Edgar Ney": "Q7"}
+    HUMAINS = {"Q1": "Aglaé Auguié", "Q2": "Joséphine de Beauharnais", "Q3": "Henriette Campan",
+               "Q4": "Hortense de Beauharnais", "Q5": "Armand Louis Debroc", "Q6": "Napoléon Joseph Ney", "Q7": "Edgar Ney"}
+
+    def test_descendance(self):
+        from .fiche import extraire_descendance, generations
+        d = extraire_descendance(self.FAMILLE)
+        self.assertEqual(d["section"], "Mariage et descendance")
+        self.assertEqual([b["type"] for b in d["blocs"]], ["p", "liste", "p", "liste"])
+        self.assertNotIn("generation", d["blocs"][1]["items"][0])      # « nièce de … » : pas un enfant
+        enfants = d["blocs"][3]["items"]
+        self.assertEqual([e["personne"]["nom"] for e in enfants], ["Napoléon Joseph Ney", "Edgar Ney"])
+        self.assertEqual(generations(d), {1: 2, 2: 1})                  # « Ensemble, ils eurent » : en-tête
+
+    def test_liens_section_familiale(self):
+        from .fiche import extraire_descendance, liens_descendance
+        m = self._militaire(sexe="M")
+        liens = liens_descendance(m, extraire_descendance(self.FAMILLE), self.QIDS, self.HUMAINS, {"Q1": "F", "Q4": "F"})
+        phrases = {str(l) for l in liens}
+        self.assertIn("Aglaé Auguié est dame du palais de Joséphine de Beauharnais", phrases)
+        self.assertIn("Aglaé Auguié est nièce de Henriette Campan", phrases)
+        self.assertIn("Aglaé Auguié est sœur de Adèle Auguié", phrases)
+        self.assertIn("Adèle Auguié est dame de compagnie de Hortense de Beauharnais", phrases)
+        self.assertIn("Adèle Auguié est épouse de Armand Louis Debroc", phrases)   # et non Hortense
+        parents = {(l.de_id, l.vers_nom) for l in liens if l.nature == "parent"}
+        self.assertEqual(parents, {("Q40756", "Napoléon Joseph Ney"), ("Q40756", "Edgar Ney"), ("Q6", "Jeanne")})
+        adele = next(l for l in liens if l.de_nom == "Adèle Auguié")
+        self.assertEqual(adele.de_id, "nom:Adèle Auguié@Q40756")
+
+    def test_alliance_deduite_dans_le_graphe(self):
+        import tempfile
+        from pathlib import Path
+        from .graphe import Graphe, construire_graphe
+        from .models import LienPersonne, Personne, Relation
+        m = self._militaire(sexe="M")
+        aglae = Personne.objects.create(nom="Aglaé Auguié", wikidata_id="Q1", sexe="F")
+        Relation.objects.create(militaire=m, personne=aglae, type="conjoint", lien="épouse")
+        LienPersonne.objects.create(de_id="Q1", de_nom="Aglaé Auguié", vers_id="nom:Adèle", vers_nom="Adèle Auguié",
+                                    nature="fratrie", libelle="sœur", source="wikipedia")
+        LienPersonne.objects.create(de_id="nom:Adèle", de_nom="Adèle Auguié", vers_id="Q4", vers_nom="Hortense",
+                                    nature="professionnel", libelle="dame de compagnie", source="wikipedia")
+        with tempfile.TemporaryDirectory() as dossier:
+            chemin = Path(dossier) / "g.kuzu"
+            construire_graphe(chemin, journal=lambda *a: None)
+            with Graphe(chemin) as g:
+                r = g.explorer("Q40756", 2, ["famille", "mariage", "professionnel"])
+        liens = {(l["de"], l["vers"], l.get("libelle")) for l in r["liens"]}
+        self.assertIn(("nom:Adèle", "Q40756", "belle-sœur"), liens)
+        self.assertIn(("nom:Adèle", "Q4", "dame de compagnie"), liens)
+
+
+class TraitesTests(TestCase):
+    def test_lieu_depuis_le_titre(self):
+        from .traites import RE_LIEU_TITRE
+        self.assertEqual(RE_LIEU_TITRE.match("Traité de Badajoz").group(1), "Badajoz")
+        self.assertEqual(RE_LIEU_TITRE.match("Traité de Paris du 9 octobre 1801").group(1), "Paris")
+        self.assertEqual(RE_LIEU_TITRE.match("Armistice de Foligno").group(1), "Foligno")
+        self.assertEqual(RE_LIEU_TITRE.match("Traité de Paris (1801)").group(1), "Paris")
+
+    def test_resume_et_infobox(self):
+        from .traites import infobox_article, resume_article
+        html = """<div class="mw-parser-output"><table class="infobox_v2"><tr><th>Signé</th><td>9 février 1801<sup class="reference">[1]</sup></td></tr></table>
+        <p>Le traité de Lunéville est signé<sup class="reference">[2]</sup> en 1801.</p>
+        <div class="mw-heading"><h2>Contexte</h2></div><p>Suite.</p></div>"""
+        self.assertEqual(resume_article(html), "Le traité de Lunéville est signé en 1801.")
+        self.assertEqual(infobox_article(html), {"Signé": "9 février 1801"})
+
+
+class HomonymieTests(TestCase):
+    HTML = """<div class="mw-parser-output"><div id="homonymie">Cette page d'homonymie répertorie…</div><ul>
+    <li><a class="new" href="/w/index.php?title=Bataille_de_Castiglione_(1702)">Bataille de Castiglione (1702)</a></li>
+    <li><a href="/wiki/Bataille_de_Castiglione_(1706)">1706</a></li>
+    <li><a href="/wiki/Bataille_de_Castiglione_(1796)">1796</a></li></ul></div>"""
+
+    def test_choix_periode_napoleonienne(self):
+        self.assertTrue(w.est_homonymie(self.HTML))
+        self.assertEqual(w.liens_homonymie(self.HTML), ["Bataille de Castiglione (1706)", "Bataille de Castiglione (1796)"])
+        self.assertEqual(w.choisir_homonyme(self.HTML), "Bataille de Castiglione (1796)")
+        self.assertFalse(w.est_homonymie(HTML))  # infobox d'Iéna
+        # Article avec un renvoi « Pour les articles homonymes » (classe « disambig ») : pas une homonymie
+        self.assertFalse(w.est_homonymie('<div class="hatnote disambig">Pour les articles homonymes…</div>', {"wikibase_item": "Q1"}))
+        self.assertTrue(w.est_homonymie("", {"disambiguation": ""}))
+
+
+class LiaisonTests(TestCase):
+    HTML = """<div class="mw-parser-output"><table class="infobox_v2"><tr><td><a href="/wiki/Napol%C3%A9on_Ier">Napoléon</a></td></tr></table>
+    <div class="mw-heading"><h2>Contexte</h2></div><p>Le plan de <a href="/wiki/Karl_Mack">Mack</a> échoue.</p>
+    <div class="mw-heading"><h3>Le dispositif français</h3></div><p>La division <a href="/wiki/Louis_Friant">Friant</a> arrive. Elle attaque.</p>
+    <div class="mw-heading"><h2>La bataille</h2></div><ul><li>Brigade <a href="/wiki/Charles_Antoine_Morand">Morand</a> ; <a href="/wiki/Bataille_d%27Ulm">Ulm</a></li></ul>
+    <div class="mw-heading"><h2>Postérité</h2></div><p><a href="/wiki/L%C3%A9on_Tolsto%C3%AF">Tolstoï</a> la raconte.</p>
+    <p><a href="/wiki/Ordre_de_bataille_lors_de_la_bataille_d%27Austerlitz">OB</a></p></div>"""
+
+    def test_liens_du_recit(self):
+        from .liaison import Liaison
+        cites = {}
+        ordres = Liaison._liens_personnes(self.HTML, cites)
+        # Infobox, contexte général et postérité exclus ; dispositif et récit gardés ; batailles exclues
+        self.assertEqual(set(cites), {"Louis Friant", "Charles Antoine Morand"})
+        self.assertEqual(cites["Louis Friant"], "[Contexte › Le dispositif français] La division Friant arrive.")
+        self.assertEqual(ordres, ["Ordre de bataille lors de la bataille d'Austerlitz"])
+
+    def test_vivant(self):
+        from datetime import date
+        from .liaison import Personne_, _vivant
+        from .models import Bataille
+        b = Bataille(nom="Austerlitz", date_debut=date(1805, 12, 2))
+        self.assertTrue(_vivant(Personne_("Q1", "A", naissance=date(1770, 1, 1), deces=date(1830, 1, 1)), b))
+        self.assertFalse(_vivant(Personne_("Q2", "B", naissance=date(1800, 1, 1)), b))   # enfant
+        self.assertFalse(_vivant(Personne_("Q3", "C", deces=date(1800, 6, 14)), b))       # déjà mort
+
+
+class AccueilTests(TestCase):
+    """Page Batailles : ordre chronologique et filtre par guerre."""
+
+    def setUp(self):
+        import datetime
+        from .models import Bataille, Guerre
+        self.g1 = Guerre.objects.create(nom="Première", wikidata_id="Q1")
+        self.g2 = Guerre.objects.create(nom="Deuxième", wikidata_id="Q2")
+        for nom, d, g in (("Rivoli", (1797, 1, 14), self.g1), ("Valmy", (1792, 9, 20), self.g1),
+                          ("Marengo", (1800, 6, 14), self.g2), ("Inconnue", None, None)):
+            Bataille.objects.create(nom=nom, wikidata_id="Q" + nom, wikipedia_titre=nom,
+                                    date_debut=datetime.date(*d) if d else None, guerre=g)
+
+    def noms(self, **params):
+        from django.urls import reverse
+        return [b.nom for b in self.client.get(reverse("accueil"), params).context["batailles"]]
+
+    def test_ordre_chronologique(self):
+        self.assertEqual(self.noms(), ["Valmy", "Rivoli", "Marengo", "Inconnue"])
+
+    def test_filtre_guerre(self):
+        self.assertEqual(self.noms(guerre=self.g1.pk), ["Valmy", "Rivoli"])
+        self.assertEqual(self.noms(guerre="aucune"), ["Inconnue"])
+        self.assertEqual(len(self.noms(guerre="n'importe quoi")), 4)
+
+    def test_menu_guerres_chronologique(self):
+        from django.urls import reverse
+        guerres = list(self.client.get(reverse("accueil")).context["guerres"])
+        self.assertEqual(guerres, [self.g1, self.g2])
+
+
+class ResumeTests(TestCase):
+    """Courte description d'une bataille : premier paragraphe de l'introduction Wikipédia."""
+
+    def test_premier_paragraphe(self):
+        texte = ("Le combat de Limbourg s'est déroulée le 9 novembre 1792, entre les troupes françaises et les "
+                 "troupes prussiennes.\nDeuxième paragraphe.")
+        self.assertEqual(w._premier_paragraphe(texte), texte.split("\n")[0])
+
+    def test_parentheses_vides_et_espaces(self):
+        self.assertEqual(w._premier_paragraphe("\n\nLa bataille de X ( ) a lieu  en 1805."),
+                         "La bataille de X a lieu en 1805.")
+
+    def test_coupe_a_une_fin_de_phrase(self):
+        texte = "Phrase courte. " + "mot " * 200
+        self.assertEqual(w._premier_paragraphe(texte), "Phrase courte.")
+
+    def test_vide(self):
+        self.assertEqual(w._premier_paragraphe(None), "")
+
+
+class JournalisationTests(TestCase):
+    """Bibliothèque de journalisation du batch et lancement d'un traitement (codes retour)."""
+
+    def setUp(self):
+        import tempfile
+        from pathlib import Path
+        from .journalisation import Journal
+        self.dossier = Path(tempfile.mkdtemp())
+        self.journal = Journal(self.dossier)
+
+    def tearDown(self):
+        import shutil
+        self.journal.fermer()
+        shutil.rmtree(self.dossier)
+
+    def commande(self):
+        from .management.commands.batch import Command
+        cmd = Command()
+        cmd.journal = self.journal
+        return cmd
+
+    def python(self, code):
+        import sys
+        return [sys.executable, "-c", code]
+
+    def test_ok_ko_et_reprise(self):
+        cmd = self.commande()
+        self.assertEqual(cmd.lancer("essai", "a", commande=self.python("print('bonjour')")), 0)
+        self.assertEqual(cmd.lancer("essai", "b", commande=self.python("import sys; sys.exit(3)")), 3)
+        # Reprise : « a » est OK, il n'est pas relancé (la commande échouerait) ; « b » est retenté
+        self.assertEqual(cmd.lancer("essai", "a", commande=self.python("import sys; sys.exit(9)")), 0)
+        self.assertEqual(cmd.lancer("essai", "b", commande=self.python("pass")), 0)
+        lignes = (self.dossier / "journal.log").read_text().splitlines()
+        self.assertEqual([l.split(" | ")[1] for l in lignes], ["OK", "KO", "OK"])
+        self.assertTrue(lignes[1].endswith("| code 3"))
+        self.assertIn("bonjour", (self.dossier / "sorties" / "essai.log").read_text())
+        self.assertEqual(self.journal.bilan_etape("essai"), "2 OK, 0 DÉJÀ, 0 KO")
+
+    def test_delai_depasse(self):
+        from unittest import mock
+        with mock.patch("batailles.management.commands.batch.DELAI_MAX", 1):
+            code = self.commande().lancer("essai", "lent", commande=self.python("import time; time.sleep(5)"))
+        self.assertEqual(code, 124)
+
+    def test_reprise_depuis_le_fichier_et_cible_avec_barre(self):
+        from .journalisation import Journal, lire_journal
+        self.journal.noter("DÉJÀ", "import", "Bataille X | bis", "0s")
+        self.journal.noter("KO", "import", "Bataille Y", "2s", 1)
+        self.journal.fermer()
+        relu = Journal(self.dossier)  # nouveau lancement : relit le journal
+        self.assertTrue(relu.deja_fait("import", "Bataille X | bis"))
+        self.assertFalse(relu.deja_fait("import", "Bataille Y"))
+        self.assertEqual(lire_journal(self.dossier / "journal.log")[0][3], "Bataille X | bis")
+        relu.fermer()

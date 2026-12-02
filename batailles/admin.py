@@ -1,0 +1,90 @@
+from django.contrib import admin
+
+from .models import Bataille, Effectif, Guerre, LienPersonne, Militaire, Participation, Personne, Traite
+
+
+class ParticipationInline(admin.TabularInline):
+    model = Participation
+    extra = 0
+    autocomplete_fields = ["militaire", "bataille"]
+
+
+@admin.register(Guerre)
+class GuerreAdmin(admin.ModelAdmin):
+    list_display = ["nom", "wikidata_id"]
+    search_fields = ["nom"]
+
+
+@admin.register(Bataille)
+class BatailleAdmin(admin.ModelAdmin):
+    list_display = ["nom", "date_debut", "guerre", "latitude", "longitude"]
+    list_filter = ["guerre"]
+    search_fields = ["nom", "lieu"]
+    inlines = [ParticipationInline]
+
+
+@admin.action(description="Ajouter à la liste Réseau")
+def ajouter_au_reseau(modeladmin, request, queryset):
+    n = queryset.update(dans_reseau=True)
+    modeladmin.message_user(request, f"{n} personne(s) ajoutée(s) à la liste Réseau.")
+
+
+@admin.action(description="Retirer de la liste Réseau")
+def retirer_du_reseau(modeladmin, request, queryset):
+    n = queryset.update(dans_reseau=False)
+    modeladmin.message_user(request, f"{n} personne(s) retirée(s) de la liste Réseau.")
+
+
+@admin.register(Militaire)
+class MilitaireAdmin(admin.ModelAdmin):
+    list_display = ["nom", "categorie", "date_naissance", "date_deces", "type_deces", "cause_deces", "wikidata_id",
+                    "chronologie_maj", "entourage_maj", "fiche_maj", "dans_reseau"]
+    list_editable = ["dans_reseau"]
+    list_filter = ["dans_reseau", "categorie", "type_deces", "deces_manuel", "chronologie_maj", "entourage_maj", "fiche_maj"]
+
+    def save_model(self, request, obj, form, change):
+        # Type ou cause du décès modifiés à la main : la commande completer_fiches ne les recalcule plus
+        if change and {"type_deces", "cause_deces"} & set(form.changed_data):
+            obj.deces_manuel = True
+        super().save_model(request, obj, form, change)
+    search_fields = ["nom", "wikidata_id"]
+    actions = [ajouter_au_reseau, retirer_du_reseau]
+    inlines = [ParticipationInline]
+
+
+@admin.register(Personne)
+class PersonneAdmin(admin.ModelAdmin):
+    """Personnes liées aux militaires (famille, personnes citées)."""
+
+    list_display = ["nom", "description", "date_naissance", "date_deces", "militaire", "dans_reseau"]
+    list_editable = ["dans_reseau"]
+    list_filter = ["dans_reseau", "relations__type"]
+    search_fields = ["nom", "wikidata_id"]
+    actions = [ajouter_au_reseau, retirer_du_reseau]
+    autocomplete_fields = ["militaire"]
+
+
+@admin.register(Effectif)
+class EffectifAdmin(admin.ModelAdmin):
+    list_display = ["bataille", "camp", "section", "categorie", "valeur_min", "valeur_max", "approximatif", "a_verifier", "texte"]
+    list_filter = ["a_verifier", "section", "categorie", "bataille"]
+    list_editable = ["categorie", "valeur_min", "valeur_max", "a_verifier"]
+    search_fields = ["texte", "bataille__nom"]
+
+
+@admin.register(LienPersonne)
+class LienPersonneAdmin(admin.ModelAdmin):
+    """« A est <libellé> de B » : liens de parenté et professionnels (Wikidata, articles)."""
+
+    list_display = ["de_nom", "libelle", "vers_nom", "nature", "source", "militaire"]
+    list_filter = ["nature", "source"]
+    search_fields = ["de_nom", "vers_nom", "libelle", "de_id", "vers_id"]
+    autocomplete_fields = ["militaire"]
+
+
+@admin.register(Traite)
+class TraiteAdmin(admin.ModelAdmin):
+    list_display = ["nom", "date", "lieu", "type_traite", "guerre"]
+    list_filter = ["guerre", "type_traite"]
+    search_fields = ["nom", "lieu", "wikidata_id"]
+    autocomplete_fields = ["batailles"]
