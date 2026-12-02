@@ -40,9 +40,19 @@ def _nom_camp(camp):
     return (camp.get("belligérants") or "").split("\n")[0].strip()
 
 
-def importer_bataille(titre, avec_wikidata=True, journal=print, guerre_qid=None):
+def _a_pu_combattre(e, d, age_min=14):
+    """Vivant et âgé d'au moins `age_min` ans à la date d (dates inconnues : on garde)."""
+    naissance, mort = w.date_de(e, "P569"), w.date_de(e, "P570")
+    if naissance and d.year - naissance.year < age_min:
+        return False
+    return not (mort and mort < d)
+
+
+def importer_bataille(titre, avec_wikidata=True, journal=print, guerre_qid=None, ajouter=True):
     """Importe une bataille. `guerre_qid` (QID Wikidata) impose la guerre de rattachement
     au lieu de celle de l'infobox (souvent « Guerres de la Révolution française » ou une campagne).
+    `ajouter` False : seuls les militaires déjà en base sont reliés (batailles d'avant 1792, dont on ne veut
+    pas importer tous les acteurs : Washington, Frédéric II…).
     Retourne un rapport :
     {"titre", "qid", "bataille", "effectifs",
      "commandants" / "militaires": {"ajoutes", "existants", "deja_lies": [{"nom", "camp", "camp_nom", "pk", "categorie"}]},
@@ -88,6 +98,9 @@ def importer_bataille(titre, avec_wikidata=True, journal=print, guerre_qid=None)
         q: e for q, e in ents.items()
         if q != qid and w.Q_HUMAIN in w.qids_de(e, "P31")
     }
+    if not ajouter:
+        en_base = set(Militaire.objects.filter(wikidata_id__in=personnes).values_list("wikidata_id", flat=True))
+        personnes = {q: e for q, e in personnes.items() if q in en_base}
 
     # Libellés des grades, nationalités et lieux de naissance
     refs = set()
@@ -102,6 +115,10 @@ def importer_bataille(titre, avec_wikidata=True, journal=print, guerre_qid=None)
     date_debut = date_debut or w.date_de(eb, "P585") or w.date_de(eb, "P580")
     date_fin = date_fin or w.date_de(eb, "P582") or date_debut
     lat, lon = w.coordonnees(eb)
+    # Participants Wikidata hors de leur vie (P607 erroné : un corsaire du XVIe siècle au siège de Calvi
+    # de 1794) : écartés. Les commandants de l'infobox sont gardés tels quels.
+    if date_debut:
+        personnes = {q: e for q, e in personnes.items() if q in commandants or _a_pu_combattre(e, date_debut)}
     try:
         resume = w.resumes([titre]).get(titre, "")
     except Exception as exc:  # le résumé ne doit pas faire échouer l'import : completer_resumes le rattrapera

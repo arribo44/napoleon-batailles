@@ -31,6 +31,7 @@ from batailles.models import Bataille, Militaire
 
 DOSSIER = Path(settings.BASE_DIR) / "batch"
 FICHIER_PID = DOSSIER / "batch.pid"
+FICHIER_ANCIENNES = DOSSIER / "listes" / "avant-1792.tsv"  # écrit par lister_anciennes
 DELAI_MAX = 3600  # secondes avant d'abandonner un traitement (KO, code 124)
 DELAI_CACHE = 4 * 3600  # préchargement d'une guerre entière ; ce qui est chargé reste acquis en cas de dépassement
 PARALLELES_DEFAUT, PARALLELES_MAX = 1, 4
@@ -60,6 +61,8 @@ ETAPES = {
     "graphe": "reconstruire le graphe Réseau (Kùzu)",
     "entourage": "chronologie + lieux + entourage de chaque militaire qui n'en a pas",
     "fiches": "décès, descendance, liens de parenté de chaque militaire qui n'en a pas",
+    "anciennes": "batailles d'avant 1792 citées par nos militaires : liste, puis import (sans nouveaux militaires)",
+    "relier-anciennes": "relier les militaires aux batailles d'avant 1792 (articles des batailles et des vétérans)",
     "liens-personnes": "liens Wikidata entre personnes de la base (traitement global, une fois)",
     "graphe-final": "reconstruire le graphe Réseau avec tout ce qui précède",
 }
@@ -305,6 +308,40 @@ class Command(BaseCommand):
         self.lancer_tous("fiches", [
             (f"militaire {pk}", ["completer_fiches", str(pk), "--sans-graphe", "--sans-liens-personnes"]) for pk in pks])
 
+    def etape_anciennes(self):
+        if self.guerre:
+            return  # hors du périmètre d'une guerre de la période
+        self.journal.oublier("anciennes", "liste")  # toujours refaite : de nouveaux militaires ont pu arriver
+        self.lancer_tous("anciennes", [("liste", ["lister_anciennes"])])
+        if not FICHIER_ANCIENNES.exists():
+            return
+        en_base = set(Bataille.objects.values_list("wikipedia_titre", flat=True))
+        traitements = []
+        for ligne in FICHIER_ANCIENNES.read_text(encoding="utf-8").splitlines():
+            titre, guerre, *_ = ligne.split("\t") + [""]
+            if not titre or titre in en_base:
+                continue
+            traitements.append((titre, ["importer_batailles", "-v", "0", "--sans-ajout",
+                                        *(["--guerre", guerre] if guerre else []), titre]))
+        self.lancer_tous("import-anciennes", traitements)
+
+    def etape_relier_anciennes(self):
+        if self.guerre:
+            return
+        anciennes = Bataille.objects.filter(date_debut__year__lt=1792).order_by("date_debut", "pk")
+        pks = list(anciennes.values_list("pk", flat=True))
+        if not pks:
+            return
+        # 1. Article de chaque bataille : militaires de la base qui y sont cités
+        self.lancer_tous("relier-anciennes", [
+            (f"bataille {pk}", ["relier_batailles", "--batailles", str(pk), "--militaires", "--sans-ajout",
+                                "--sans-graphe"]) for pk in pks])
+        # 2. Article de chaque vétéran (né avant 1777) : batailles qu'il cite, désormais en base
+        veterans = Militaire.objects.exclude(date_naissance__year__gt=1776).order_by("pk").values_list("pk", flat=True)
+        self.lancer_tous("relier-anciennes", [
+            (f"militaire {pk}", ["relier_batailles", "--batailles", "--militaires", str(pk), "--sans-ajout",
+                                 "--sans-graphe"]) for pk in veterans])
+
     def etape_liens_personnes(self):
         self.journal.oublier("liens-personnes", "global")  # toujours refait
         self.lancer_tous("liens-personnes", [("global", ["completer_fiches", "--liens-personnes", "--sans-graphe"])])
@@ -317,7 +354,9 @@ class Command(BaseCommand):
             self.stdout.write("Aucun traitement dans le journal.")
             return
         self.stdout.write(f"Bilan de {DOSSIER / 'journal.log'} (dernier statut de chaque traitement)")
-        for etape in [e for e in ETAPES if any(k[0] == e for k in statuts)]:
+        ordre = list(ETAPES) + ["import-anciennes"]
+        presentes = {k[0] for k in statuts}
+        for etape in [e for e in ordre if e in presentes] + sorted(presentes - set(ordre)):
             n = {"OK": 0, "DÉJÀ": 0, "KO": 0}
             ko = []
             for (e, cible), s in statuts.items():

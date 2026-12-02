@@ -319,10 +319,19 @@ def _bilan_camp(effectifs):
     }
 
 
-def _guerres_filtre():
-    """Guerres ayant des batailles, dans l'ordre chronologique (menu « Guerre » des pages Batailles et Statistiques)."""
-    return (Guerre.objects.annotate(nb=Count("batailles"), debut=Min("batailles__date_debut"))
-            .filter(nb__gt=0).order_by(F("debut").asc(nulls_last=True), "nom"))
+# Les statistiques portent sur les guerres de la Révolution et de l'Empire : les batailles d'avant 1792
+# (carrière ancienne des vétérans : guerre de Sept Ans, d'indépendance américaine…) n'y entrent pas.
+ANNEE_DEBUT_STATS = 1792
+
+
+def _guerres_filtre(depuis=None):
+    """Guerres ayant des batailles, dans l'ordre chronologique (menu « Guerre » des pages Batailles et Statistiques).
+    `depuis` : année ; ne garder que les guerres qui ont au moins une bataille depuis cette année."""
+    qs = Guerre.objects.annotate(nb=Count("batailles"), debut=Min("batailles__date_debut"))
+    if depuis:
+        qs = qs.annotate(nb_periode=Count("batailles", filter=~Q(batailles__date_debut__year__lt=depuis)))
+        qs = qs.filter(nb_periode__gt=0)
+    return qs.filter(nb__gt=0).order_by(F("debut").asc(nulls_last=True), "nom")
 
 
 def statistiques(request):
@@ -330,7 +339,8 @@ def statistiques(request):
     dans le navigateur (statistiques.js), sans rechargement ; ?guerre= donne le filtre initial."""
     from .issues import LIBELLES, classer_issue
     from .models import Effectif
-    batailles = list(Bataille.objects.select_related("guerre").prefetch_related("effectifs")
+    batailles = list(Bataille.objects.exclude(date_debut__year__lt=ANNEE_DEBUT_STATS)
+                     .select_related("guerre").prefetch_related("effectifs")
                      .order_by(F("date_debut").asc(nulls_last=True), "nom"))
     lignes = []
     for b in batailles:
@@ -349,7 +359,7 @@ def statistiques(request):
             "issue_texte": (b.issue or "").split("\n")[0][:120], "chiffres": bool(par_camp), "camp_francais": bool(b.camp_francais),
             "france": camps.get("france"), "adversaires": camps.get("adversaires"),
         })
-    guerres = list(_guerres_filtre())
+    guerres = list(_guerres_filtre(depuis=ANNEE_DEBUT_STATS))
     guerre = request.GET.get("guerre", "")
     if guerre != "aucune" and not (guerre.isdigit() and any(g.pk == int(guerre) for g in guerres)):
         guerre = ""
@@ -388,7 +398,8 @@ def _stats_deces():
         "militaires": [{
             "nom": m.nom, "url": m.get_absolute_url(), "type": m.type_deces, "categorie": m.categorie,
             "cause": m.cause_deces, "annee": m.date_deces.year if m.date_deces else "", "justification": m.deces_justification,
-            "guerres": sorted({b.guerre_id or 0 for b in m.batailles.all()}),
+            "guerres": sorted({b.guerre_id or 0 for b in m.batailles.all()
+                               if not (b.date_debut and b.date_debut.year < ANNEE_DEBUT_STATS)}),
         } for m in militaires],
     }
 

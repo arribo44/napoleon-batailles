@@ -689,6 +689,19 @@ class StatistiquesTests(AccueilTests):
         self.assertEqual(r.context["guerre"], str(self.g2.pk))
         self.assertEqual(self.client.get(reverse("statistiques"), {"guerre": "999"}).context["guerre"], "")
 
+    def test_batailles_avant_1792_hors_statistiques(self):
+        """Les batailles d'avant 1792 (carrière des vétérans) sont sur la page Batailles, pas dans les statistiques."""
+        import datetime
+        from django.urls import reverse
+        from .models import Bataille, Guerre
+        sept_ans = Guerre.objects.create(nom="Guerre de Sept Ans", wikidata_id="Q33143")
+        Bataille.objects.create(nom="Rossbach", wikidata_id="QRossbach", wikipedia_titre="Rossbach",
+                                date_debut=datetime.date(1757, 11, 5), guerre=sept_ans)
+        self.assertEqual(self.noms()[0], "Rossbach")
+        donnees = self.client.get(reverse("statistiques")).context["donnees_stats"]
+        self.assertNotIn("Rossbach", [b["nom"] for b in donnees["batailles"]])
+        self.assertEqual([g["nom"] for g in donnees["guerres"]], ["Première", "Deuxième"])
+
 
 class CacheWikimediaTests(TestCase):
     """Cache permanent : une information obtenue une fois n'est plus redemandée à l'API."""

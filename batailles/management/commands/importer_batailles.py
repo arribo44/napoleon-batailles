@@ -27,17 +27,22 @@ class Command(BaseCommand):
             help="Ne prendre que les commandants de l'infobox (pas les participants P607)",
         )
         parser.add_argument(
+            "--sans-ajout", action="store_true",
+            help="Ne relier que les militaires déjà en base (batailles d'avant 1792)",
+        )
+        parser.add_argument(
             "--guerre", metavar="QID",
             help="Rattacher les batailles à cette guerre (QID Wikidata, ex. Q18817) plutôt qu'à celle de l'infobox",
         )
 
-    def handle(self, *args, titres, sans_wikidata, verbosity, guerre=None, **opts):
+    def handle(self, *args, titres, sans_wikidata, verbosity, guerre=None, sans_ajout=False, **opts):
         self.verbosite = verbosity
         erreurs, totaux = 0, defaultdict(int)
         journal = self.stdout.write if verbosity >= 2 else (lambda *_: None)
         for titre in titres or PILOTE:
             try:
-                rapport = importer_bataille(titre, avec_wikidata=not sans_wikidata, journal=journal, guerre_qid=guerre)
+                rapport = importer_bataille(titre, avec_wikidata=not sans_wikidata, journal=journal, guerre_qid=guerre,
+                                            ajouter=not sans_ajout)
             except Exception as exc:  # on continue avec les batailles suivantes
                 erreurs += 1
                 self.stderr.write(self.style.ERROR(f"✗ {titre} : {exc}"))
