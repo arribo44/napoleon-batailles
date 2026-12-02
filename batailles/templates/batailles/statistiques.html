@@ -4,30 +4,54 @@
 {% block contenu %}
 <div class="viz-root">
 <h1>Statistiques</h1>
-<p class="sous">Forces en présence et pertes, d'après les infobox Wikipédia : {{ nb_batailles }} bataille{{ nb_batailles|pluralize }}.
-Les fourchettes (« 7 000 à 9 000 morts ») sont conservées.</p>
+<p class="sous">Issues, forces en présence et pertes, d'après les infobox Wikipédia. Les fourchettes (« 7 000 à 9 000 morts ») sont conservées.
+Le filtre s'applique à toute la page ; survolez les graphiques pour le détail, cliquez sur une guerre pour la sélectionner.</p>
 
-{% if lignes %}
-<div class="tuiles">
-  <div class="tuile">
-    <div class="tuile-libelle">Batailles analysées</div>
-    <div class="tuile-valeur">{{ nb_batailles }}</div>
+<form class="filtres" method="get" id="filtre-stats">
+  <select name="guerre" aria-label="Guerre">
+    <option value="">Toutes les guerres</option>
+    {% for g in guerres %}<option value="{{ g.pk }}" {% if g.pk|stringformat:"s" == guerre %}selected{% endif %}>{{ g.nom }} ({{ g.nb }})</option>{% endfor %}
+    {% if nb_sans_guerre %}<option value="aucune" {% if guerre == "aucune" %}selected{% endif %}>Sans guerre ({{ nb_sans_guerre }})</option>{% endif %}
+  </select>
+  <noscript><button type="submit">Filtrer</button></noscript>
+</form>
+
+<div class="tuiles" id="tuiles"></div>
+
+<div class="graphique">
+  <h2>Issue des batailles par année</h2>
+  <p class="sous">Nombre de batailles, du point de vue français. Issue lue dans l'infobox (« Victoire autrichienne » = défaite française). <span id="nb-sans-date"></span></p>
+  <div class="legende-graph" id="legende-issues"></div>
+  <div class="barres" id="colonnes-issues"></div>
+</div>
+
+<div class="graphique" id="bloc-guerres">
+  <h2>Bilan par guerre</h2>
+  <p class="sous">Victoires, défaites et batailles indécises de chaque guerre. Cliquez sur une guerre pour filtrer la page.</p>
+  <div class="legende-graph" id="legende-guerres"></div>
+  <div class="barres" id="bilan-guerres"></div>
+</div>
+
+<div class="graphique">
+  <h2>Pertes par année</h2>
+  <p class="sous">Somme, par année, des chiffres connus (milieu des fourchettes). Les batailles sans chiffre ne comptent pas : à lire comme un ordre de grandeur.</p>
+  <div class="barre-outils">
+    <label>Mesure <select id="mesure-annees">
+      <option value="morts">Morts</option><option value="pertes">Pertes totales</option><option value="hommes">Hommes engagés</option>
+    </select></label>
   </div>
-  <div class="tuile">
-    <div class="tuile-libelle">Hommes engagés</div>
-    <div class="tuile-ligne"><i class="cle france"></i> France <b>{{ totaux.france.hommes|fourchette }}</b></div>
-    <div class="tuile-ligne"><i class="cle adversaires"></i> Adversaires <b>{{ totaux.adversaires.hommes|fourchette }}</b></div>
-  </div>
-  <div class="tuile">
-    <div class="tuile-libelle">Pertes (morts, blessés, disparus, prisonniers)</div>
-    <div class="tuile-ligne"><i class="cle france"></i> France <b>{{ totaux.france.pertes|fourchette }}</b></div>
-    <div class="tuile-ligne"><i class="cle adversaires"></i> Adversaires <b>{{ totaux.adversaires.pertes|fourchette }}</b></div>
-  </div>
+  <div class="legende-graph"><span><i class="cle france"></i>France</span><span><i class="cle adversaires"></i>Adversaires</span></div>
+  <div class="barres" id="colonnes-annees"></div>
 </div>
 
 <div class="graphique">
   <h2>Pertes par bataille</h2>
   <p class="sous">Morts, blessés, disparus et prisonniers. Partie claire : fourchette d'estimation. * : pertes incomplètes (blessés non indiqués).</p>
+  <div class="barre-outils">
+    <label>Afficher <select class="ordre-batailles" data-cible="pertes">
+      <option value="top">les 20 plus meurtrières</option><option value="chrono">toutes, par date</option>
+    </select></label>
+  </div>
   <div class="legende-graph"><span><i class="cle france"></i>France</span><span><i class="cle adversaires"></i>Adversaires</span></div>
   <div class="barres" data-mesure="pertes"></div>
 </div>
@@ -35,35 +59,41 @@ Les fourchettes (« 7 000 à 9 000 morts ») sont conservées.</p>
 <div class="graphique">
   <h2>Hommes engagés</h2>
   <p class="sous">Effectifs en ligne au début de la bataille, hors renforts non engagés.</p>
+  <div class="barre-outils">
+    <label>Afficher <select class="ordre-batailles" data-cible="hommes">
+      <option value="top">les 20 plus grandes</option><option value="chrono">toutes, par date</option>
+    </select></label>
+  </div>
   <div class="legende-graph"><span><i class="cle france"></i>France</span><span><i class="cle adversaires"></i>Adversaires</span></div>
   <div class="barres" data-mesure="hommes"></div>
 </div>
 
-<h2>Détail par bataille</h2>
+{% if lignes %}
+<h2>Détail par bataille (<span id="nb-detail">{{ lignes|length }}</span>)</h2>
 <div class="table-defile">
 <table class="table-stats">
   <thead>
     <tr><th rowspan="2">Bataille</th><th rowspan="2">Camp</th><th colspan="3">Forces</th><th colspan="6">Pertes</th><th rowspan="2">Taux de pertes</th></tr>
     <tr><th>Hommes</th><th>Renforts</th><th>Canons</th><th>Morts</th><th>Blessés</th><th>Morts ou blessés</th><th>Disparus</th><th>Prisonniers</th><th>Total</th></tr>
   </thead>
-  <tbody>
   {% for l in lignes %}
+  <tbody data-guerre="{{ l.guerre|default:'aucune' }}">
     {% include "batailles/_ligne_stats.html" with camp=l.france cote="france" libelle="France" premiere=True %}
     {% include "batailles/_ligne_stats.html" with camp=l.adversaires cote="adversaires" libelle="Adversaires" premiere=False %}
-  {% endfor %}
   </tbody>
+  {% endfor %}
 </table>
 </div>
 <p class="sous">* Pertes incomplètes : l'infobox ne donne que les morts (ni blessés, ni total). Taux de pertes = pertes totales / hommes engagés.
-{% if nb_sans_camp %}{{ nb_sans_camp }} bataille(s) sans camp français identifié ne figurent pas dans la comparaison.{% endif %}</p>
+Les batailles sans camp français identifié n'ont pas de colonne France / Adversaires.</p>
 
-<h2>Chiffres à vérifier ({{ a_verifier|length }})</h2>
+<h2>Chiffres à vérifier (<span id="nb-a-verifier">{{ a_verifier|length }}</span>)</h2>
 {% if a_verifier %}
 <p class="sous">Chiffres dont l'analyse est incertaine. Corrigez-les dans l'<a href="{% url 'admin:batailles_effectif_changelist' %}?a_verifier__exact=1">admin</a>.</p>
 <table class="table-stats">
   <tr><th>Bataille</th><th>Camp</th><th>Catégorie retenue</th><th>Valeur</th><th>Texte de l'infobox</th></tr>
   {% for e in a_verifier %}
-  <tr><td><a href="{{ e.bataille.get_absolute_url }}">{{ e.bataille.nom }}</a></td><td>{{ e.camp }}</td><td>{{ e.get_categorie_display }}</td>
+  <tr data-guerre="{{ e.bataille.guerre_id|default:'aucune' }}"><td><a href="{{ e.bataille.get_absolute_url }}">{{ e.bataille.nom }}</a></td><td>{{ e.camp }}</td><td>{{ e.get_categorie_display }}</td>
       <td class="nb">{{ e.valeur_min }}{% if e.valeur_max != e.valeur_min %} – {{ e.valeur_max }}{% endif %}</td><td>{{ e.texte }}</td></tr>
   {% endfor %}
 </table>
@@ -77,41 +107,16 @@ Les fourchettes (« 7 000 à 9 000 morts ») sont conservées.</p>
 
 <h2 id="deces">Types de décès des militaires</h2>
 {% if deces.nb_analyses %}
-<p class="sous">{{ deces.nb_analyses }} militaire{{ deces.nb_analyses|pluralize }} analysé{{ deces.nb_analyses|pluralize }} sur {{ deces.nb }} (souverains exclus).
+<p class="sous"><span id="deces-compte"></span> (souverains exclus). Avec un filtre, un militaire compte dans une guerre s'il a combattu dans l'une de ses batailles.
 Sources : article Wikipédia (« fusillé », « mortellement blessé »…), Wikidata (manière de mourir P1196, cause P509) et dates des batailles. Chaque fiche donne la phrase ou la propriété retenue.</p>
-<div class="tuiles">
-  <div class="tuile"><div class="tuile-libelle">Morts violentes</div>
-    <div class="tuile-valeur">{{ deces.pct_violentes|floatformat:0 }} %</div>
-    <div class="tuile-ligne">{{ deces.nb_violentes }} sur {{ deces.nb_connus }} décès de cause connue</div></div>
-  <div class="tuile"><div class="tuile-libelle">Morts au combat ou de leurs blessures</div>
-    <div class="tuile-valeur">{{ deces.nb_combat }}</div></div>
-  <div class="tuile"><div class="tuile-libelle">Exécutés</div>
-    <div class="tuile-valeur">{{ deces.nb_execute }}</div></div>
-</div>
+<div class="tuiles" id="tuiles-deces"></div>
 <div class="graphique">
   <h2>Militaires par type de décès</h2>
   <p class="sous">Nombre de militaires ; survolez une barre pour voir les noms.</p>
   <div class="barres-deces"></div>
 </div>
-<div class="table-defile">
-<table class="table-stats">
-  <thead><tr><th>Type de décès</th>{% for c in deces.categories %}<th>{{ c }}</th>{% endfor %}<th>Total</th><th>Part</th></tr></thead>
-  <tbody>
-  {% for t in deces.types %}
-    <tr><td><span class="badge deces {{ t.type }}">{{ t.libelle }}</span></td>{% for n in t.par_categorie %}<td class="nb">{{ n|default:"" }}</td>{% endfor %}
-      <td class="nb"><b>{{ t.n }}</b></td><td class="nb">{{ t.pct|floatformat:1 }} %</td></tr>
-  {% endfor %}
-    <tr><th>Total</th>{% for n in deces.total_categories %}<td class="nb"><b>{{ n }}</b></td>{% endfor %}<td class="nb"><b>{{ deces.nb_analyses }}</b></td><td></td></tr>
-  </tbody>
-</table>
-</div>
-<div class="deces-liste">
-{% for t in deces.types %}
-  <details{% if t.type == "execute" %} open{% endif %}><summary>{{ t.libelle }} ({{ t.n }})</summary>
-    <ul>{% for m in t.militaires %}<li title="{{ m.justification }}"><a href="{{ m.url }}">{{ m.nom }}</a>{% if m.annee %} <small>† {{ m.annee }}</small>{% endif %}{% if m.cause %} <small>— {{ m.cause }}</small>{% endif %}</li>{% endfor %}</ul>
-  </details>
-{% endfor %}
-</div>
+<div class="table-defile"><table class="table-stats" id="table-deces"></table></div>
+<div class="deces-liste" id="listes-deces"></div>
 <p class="sous">Classement automatique : à vérifier. Corrigez-le dans l'<a href="{% url 'admin:batailles_militaire_changelist' %}">admin</a> (case « décès corrigé à la main » pour qu'il ne soit plus recalculé).</p>
 {% else %}
 <p>Pas encore analysé : <code>python manage.py completer_fiches --tous</code>.</p>

@@ -78,7 +78,18 @@ button.lieu-carte.residence { background: #1f3a68; color: #fff; }
 .viz-root {
   --surface-1: #ffffff; --text-primary: #191919; --text-secondary: #666666; --grille: #e6e6e6;
   --serie-france: #257de0; --serie-adversaires: #f47230;
+  /* Issue indécise : gris neutre (jamais une teinte) ; non renseignée : gris clair */
+  --issue-indecise: #8a8a8a; --issue-inconnue: #cfc8b6;
 }
+.jauge { display: flex; gap: 2px; height: 8px; margin: .5rem 0 .2rem; }
+.jauge span { border-radius: 2px; min-width: 3px; }
+.tuile-ligne b { white-space: nowrap; }
+.tuile-note { font: 12px sans-serif; color: var(--text-secondary); margin-top: .3rem; }
+.tuile-ligne a { color: var(--text-primary); font-weight: bold; }
+.barre-outils { display: flex; gap: 1rem; font: 13px sans-serif; color: var(--text-secondary); margin: .3rem 0; }
+.barre-outils select { font: inherit; padding: .15rem .4rem; }
+.barres a .libelle:hover { text-decoration: underline; fill: var(--serie-france); }
+.legende-graph { flex-wrap: wrap; }
 .tuiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 1rem; margin: 1rem 0 1.5rem; }
 .tuile { background: var(--surface-1); border: 1px solid #ddd5bf; border-radius: 4px; padding: .8rem 1rem; }
 .tuile-libelle { font: 13px sans-serif; color: var(--text-secondary); margin-bottom: .3rem; }

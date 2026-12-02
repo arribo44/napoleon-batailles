@@ -32,8 +32,7 @@ def accueil(request):
     else:
         guerre = ""
     # Guerres du menu, dans l'ordre chronologique de leur première bataille
-    guerres = (Guerre.objects.annotate(nb=Count("batailles"), debut=Min("batailles__date_debut"))
-               .filter(nb__gt=0).order_by(F("debut").asc(nulls_last=True), "nom"))
+    guerres = _guerres_filtre()
     points = [_point(b, nb=b.nb, guerre=str(b.guerre or ""), **couleur_guerre(b.guerre))
               for b in batailles if b.a_coordonnees]
     return render(request, "batailles/accueil.html", {
@@ -309,8 +308,10 @@ def _bilan_camp(effectifs):
     def v(t):
         return {"min": t[0], "max": t[1]} if (t[0] or t[1]) else None
     taux = None
-    if hommes[0] and pertes[1]:
-        taux = {"min": round(100 * pertes[0] / hommes[1], 1), "max": round(100 * pertes[1] / hommes[0], 1)}
+    # Taux plafonné à 100 % (une garnison entière capturée) ; écarté s'il dépasse 100 % même au plus favorable :
+    # effectif mal lu dans l'infobox (« 7 » bataillons ou navires pris pour 7 hommes)
+    if hommes[0] and pertes[1] and pertes[0] <= hommes[1]:
+        taux = {"min": round(100 * pertes[0] / hommes[1], 1), "max": min(100.0, round(100 * pertes[1] / hommes[0], 1))}
     return {
         "hommes": v(hommes), "renforts": v(_somme(effectifs, C.RENFORTS)), "canons": v(_somme(effectifs, C.CANONS)),
         "morts": v(morts), "blesses": v(blesses), "morts_blesses": v(mb), "disparus": v(disparus),
@@ -318,11 +319,20 @@ def _bilan_camp(effectifs):
     }
 
 
+def _guerres_filtre():
+    """Guerres ayant des batailles, dans l'ordre chronologique (menu « Guerre » des pages Batailles et Statistiques)."""
+    return (Guerre.objects.annotate(nb=Count("batailles"), debut=Min("batailles__date_debut"))
+            .filter(nb__gt=0).order_by(F("debut").asc(nulls_last=True), "nom"))
+
+
 def statistiques(request):
+    """Statistiques filtrables par guerre : toutes les données partent dans la page, le filtre est appliqué
+    dans le navigateur (statistiques.js), sans rechargement ; ?guerre= donne le filtre initial."""
+    from .issues import LIBELLES, classer_issue
     from .models import Effectif
-    batailles = (Bataille.objects.filter(effectifs__isnull=False).distinct()
-                 .select_related("guerre").prefetch_related("effectifs").order_by("date_debut"))
-    lignes, totaux = [], {"france": {"hommes": [0, 0], "pertes": [0, 0]}, "adversaires": {"hommes": [0, 0], "pertes": [0, 0]}}
+    batailles = list(Bataille.objects.select_related("guerre").prefetch_related("effectifs")
+                     .order_by(F("date_debut").asc(nulls_last=True), "nom"))
+    lignes = []
     for b in batailles:
         par_camp = {}
         for e in b.effectifs.all():
@@ -332,28 +342,31 @@ def statistiques(request):
             cote = "france" if camp == b.camp_francais else "adversaires" if b.camp_francais else f"camp{camp}"
             camps[cote] = _bilan_camp(eff)
             camps[cote]["belligerants"] = (b.camps[camp - 1].get("belligérants", "") if camp <= len(b.camps) else "").replace("\n", ", ")
-        for cote in ("france", "adversaires"):
-            for cle in ("hommes", "pertes"):
-                if camps.get(cote, {}).get(cle):
-                    totaux[cote][cle][0] += camps[cote][cle]["min"]
-                    totaux[cote][cle][1] += camps[cote][cle]["max"]
+        annee = b.date_debut.year if b.date_debut else None
         lignes.append({
-            "nom": b.nom, "url": b.get_absolute_url(), "date": b.date_debut.isoformat() if b.date_debut else "",
-            "annee": b.date_debut.year if b.date_debut else "", "guerre": str(b.guerre or ""),
+            "id": b.pk, "nom": b.nom, "url": b.get_absolute_url(), "date": b.date_debut.isoformat() if b.date_debut else "",
+            "annee": annee or "", "guerre": b.guerre_id, "issue": classer_issue(b.issue, annee),
+            "issue_texte": (b.issue or "").split("\n")[0][:120], "chiffres": bool(par_camp), "camp_francais": bool(b.camp_francais),
             "france": camps.get("france"), "adversaires": camps.get("adversaires"),
         })
-    a_verifier = Effectif.objects.filter(a_verifier=True).select_related("bataille")
+    guerres = list(_guerres_filtre())
+    guerre = request.GET.get("guerre", "")
+    if guerre != "aucune" and not (guerre.isdigit() and any(g.pk == int(guerre) for g in guerres)):
+        guerre = ""
     deces = _stats_deces()
     return render(request, "batailles/statistiques.html", {
+        "lignes": [l for l in lignes if l["chiffres"]],
+        "guerres": guerres,
+        "guerre": guerre,
+        "nb_sans_guerre": sum(1 for b in batailles if not b.guerre_id),
+        "a_verifier": Effectif.objects.filter(a_verifier=True).select_related("bataille"),
         "deces": deces,
-        "lignes": lignes,
-        "totaux": totaux,
-        "nb_batailles": len(lignes),
-        "nb_sans_camp": sum(1 for b in batailles if not b.camp_francais),
-        "a_verifier": a_verifier,
-        "donnees_stats": {"batailles": lignes, "deces": [
-            {"type": d["type"], "libelle": d["libelle"], "n": d["n"], "pct": d["pct"],
-             "noms": [m["nom"] for m in d["militaires"]]} for d in deces["types"]]},
+        "donnees_stats": {
+            "batailles": lignes,
+            "guerres": [{"id": g.pk, "nom": g.nom, **couleur_guerre(g)} for g in guerres],
+            "issues": LIBELLES,
+            "deces": {k: deces[k] for k in ("types", "categories", "violentes", "militaires")},
+        },
     })
 
 
@@ -361,35 +374,22 @@ VIOLENTES = ("combat", "execute", "assassine", "duel", "suicide")
 
 
 def _stats_deces():
-    """Militaires (hors souverains) par type de décès, avec le détail par catégorie."""
+    """Militaires (hors souverains) dont le type de décès est analysé, avec les guerres de leurs batailles
+    (pour le filtre « Guerre » : un militaire compte dans une guerre s'il a combattu dans l'une de ses batailles)."""
     T, C = Militaire.TypeDeces, Militaire.Categorie
-    militaires = list(Militaire.objects.exclude(categorie=C.SOUVERAIN).order_by("date_deces", "nom"))
-    analyses = [m for m in militaires if m.type_deces]
-    categories = [c for c in C.choices if c[0] != C.SOUVERAIN]
-    types = []
-    for valeur, libelle in T.choices:
-        ms = [m for m in analyses if m.type_deces == valeur]
-        if not ms:
-            continue
-        types.append({
-            "type": valeur, "libelle": libelle, "n": len(ms),
-            "pct": round(100 * len(ms) / len(analyses), 1),
-            "par_categorie": [sum(1 for m in ms if m.categorie == c) for c, _ in categories],
-            "militaires": [{"nom": m.nom, "url": m.get_absolute_url(), "cause": m.cause_deces,
-                            "annee": m.date_deces.year if m.date_deces else "", "justification": m.deces_justification}
-                           for m in ms],
-        })
-    connus = [m for m in analyses if m.type_deces != T.INCONNU]
-    violentes = [m for m in connus if m.type_deces in VIOLENTES]
+    militaires = list(Militaire.objects.exclude(categorie=C.SOUVERAIN).exclude(type_deces="")
+                      .prefetch_related("batailles").order_by("date_deces", "nom"))
     return {
-        "types": types,
-        "categories": [lib for _, lib in categories],
-        "total_categories": [sum(1 for m in analyses if m.categorie == c) for c, _ in categories],
-        "nb": len(militaires), "nb_analyses": len(analyses), "nb_connus": len(connus),
-        "nb_violentes": len(violentes),
-        "pct_violentes": round(100 * len(violentes) / len(connus), 1) if connus else 0,
-        "nb_combat": sum(1 for m in connus if m.type_deces == T.COMBAT),
-        "nb_execute": sum(1 for m in connus if m.type_deces == T.EXECUTE),
+        "nb": Militaire.objects.exclude(categorie=C.SOUVERAIN).count(),
+        "nb_analyses": len(militaires),
+        "types": [{"type": v, "libelle": l} for v, l in T.choices],
+        "categories": [{"categorie": v, "libelle": l} for v, l in C.choices if v != C.SOUVERAIN],
+        "violentes": list(VIOLENTES),
+        "militaires": [{
+            "nom": m.nom, "url": m.get_absolute_url(), "type": m.type_deces, "categorie": m.categorie,
+            "cause": m.cause_deces, "annee": m.date_deces.year if m.date_deces else "", "justification": m.deces_justification,
+            "guerres": sorted({b.guerre_id or 0 for b in m.batailles.all()}),
+        } for m in militaires],
     }
 
 

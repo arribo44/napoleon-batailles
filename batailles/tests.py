@@ -624,3 +624,42 @@ class FiliationTests(TestCase):
                             nature=P, source="wikipedia")
         inconnu = LienPersonne(de_id="Q999", de_nom="Comte", vers_id="Q5", vers_nom="Adèle", nature=P, source="wikipedia")
         self.assertEqual(filiations_contradictoires([faux, vrai, inconnu], {"Q157491": ent}), [faux])
+
+
+class IssueTests(TestCase):
+    """Issue d'une bataille du point de vue français, d'après le texte de l'infobox."""
+
+    def test_classement(self):
+        from .issues import classer_issue
+        cas = {
+            "Victoire française décisive": "victoire", "Victoire des Français": "victoire",
+            "Victoire républicaine": "victoire", "1re : victoire franco-espagnole": "victoire",
+            "Victoire danoise": "victoire", "Défaite autrichienne": "victoire",
+            "Victoire autrichienne": "defaite", "Victoire des coalisés": "defaite", "Victoire émigrée": "defaite",
+            "Capitulation française": "defaite", "Échec de l'opération": "defaite", "Retrait des Français": "defaite",
+            "Victoire stratégique de la Sixième Coalition, retraite française": "defaite",
+            "Indécise": "indecise", "Statu quo": "indecise", "Victoire indécise française": "indecise",
+            "Indécise / Victoire stratégique anglo-russe": "indecise", "": "inconnue", None: "inconnue",
+            "Traité de transfert de la ville": "inconnue",
+        }
+        for texte, attendu in cas.items():
+            self.assertEqual(classer_issue(texte), attendu, texte)
+
+    def test_imperiale_selon_annee(self):
+        from .issues import classer_issue
+        self.assertEqual(classer_issue("Victoire impériale", 1792), "defaite")   # Saint-Empire
+        self.assertEqual(classer_issue("Victoire impériale", 1809), "victoire")  # Empire français
+
+
+class StatistiquesTests(AccueilTests):
+    """Page Statistiques : toutes les batailles partent dans la page, avec leur issue et leur guerre."""
+
+    def test_donnees_et_filtre_initial(self):
+        from django.urls import reverse
+        r = self.client.get(reverse("statistiques"), {"guerre": self.g2.pk})
+        self.assertEqual(r.status_code, 200)
+        donnees = r.context["donnees_stats"]
+        self.assertEqual([b["nom"] for b in donnees["batailles"]], ["Valmy", "Rivoli", "Marengo", "Inconnue"])
+        self.assertEqual([g["nom"] for g in donnees["guerres"]], ["Première", "Deuxième"])
+        self.assertEqual(r.context["guerre"], str(self.g2.pk))
+        self.assertEqual(self.client.get(reverse("statistiques"), {"guerre": "999"}).context["guerre"], "")
