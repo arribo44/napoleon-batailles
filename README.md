@@ -1,11 +1,80 @@
 # Guerres et batailles de Napoléon Iᵉʳ
 
-Application Django qui rassemble les batailles napoléoniennes (infobox Wikipédia), les militaires qui y ont participé (Wikidata), leurs portraits (Wikimedia Commons), avec une carte de leurs batailles.
+Application Django consacrée aux guerres de la Révolution et de l'Empire (1792-1815) : les batailles, les militaires qui y ont combattu, leur vie, leur entourage, et les traités qui ont clos chaque guerre. Toutes les données viennent de Wikipédia (en français), de Wikidata et de Wikimedia Commons.
+
+## Les pages de l'application
+
+### Batailles
+
+![Liste des batailles](docs/captures/accueil.png)
+
+La page d'accueil réunit toutes les batailles par ordre chronologique, sur une carte et dans un tableau. Chaque guerre a sa couleur (Première Coalition en bleu, Deuxième en orange…), reprise sur la carte, dans sa légende et dans le tableau. Un filtre affiche une seule guerre. Sous chaque bataille, une courte description reprend le premier paragraphe de son article Wikipédia.
+
+### Fiche d'une bataille
+
+![Fiche de la bataille d'Austerlitz](docs/captures/bataille.png)
+
+Date, guerre, lieu, issue et image de la bataille, sa carte, puis les forces en présence camp par camp : effectifs, pertes et militaires référencés. Le symbole ✎ signale un militaire relié d'après le texte d'un article (survolez-le pour lire la phrase). Les traités liés à la bataille suivent.
+
+### Militaires, maréchaux et souverains
+
+![Liste des militaires](docs/captures/militaires.png)
+
+Les militaires, avec leur portrait, leurs dates et leur nombre de batailles, filtrables par nom et par catégorie. Les maréchaux d'Empire et les souverains ont leur propre page.
+
+### Fiche d'un militaire
+
+![Fiche de Michel Ney](docs/captures/militaire.png)
+
+Naissance, décès (avec son type : au combat, exécuté, maladie… et la phrase qui le justifie), grades, puis le parcours de ses batailles sur une carte numérotée. Plus bas : sa chronologie en frise (grades, fonctions, distinctions, phrases datées de son article), les lieux de sa vie, sa famille, sa descendance et les personnes citées dans son article.
+
+### Réseau
+
+![Réseau de Michel Ney](docs/captures/reseau.png)
+
+Le graphe des liens d'une personne : famille, mariages, liens professionnels (aide de camp, dame de compagnie…), batailles communes et commandement (« sous les ordres de »), jusqu'à trois niveaux. Un clic ouvre une fiche, un double-clic recentre le graphe sur une autre personne.
+
+### Traités
+
+![Traités](docs/captures/traites.png)
+
+Traités, paix, armistices et conventions, guerre par guerre, avec la carte des lieux de signature, les parties, les signataires et les batailles liées.
+
+### Statistiques
+
+![Statistiques](docs/captures/statistiques.png)
+
+Forces engagées et pertes de chaque bataille, France contre adversaires, d'après les infobox Wikipédia (les fourchettes d'estimation sont conservées). La page fait aussi le bilan des types de décès des militaires.
+
+## Comment la base est construite
+
+Tout est construit automatiquement : aucune donnée n'est saisie à la main. Chaque page ci-dessus est produite à partir d'une base SQLite remplie par les commandes suivantes, qui lisent Wikipédia et Wikidata.
+
+| Ordre | Commande | Ce qu'elle apporte |
+|---|---|---|
+| 1 | `importer_batailles` | Les batailles : infobox Wikipédia (date, lieu, issue, belligérants, forces, pertes, image), coordonnées et guerre, courte description, commandants et participants Wikidata avec leur fiche. `--guerre <QID>` rattache la bataille à une guerre choisie. |
+| 2 | `completer_resumes` | La courte description des batailles importées avant que l'import la prenne en charge. |
+| 3 | `relier_batailles` | Les militaires cités dans le récit des batailles et dans leurs « ordres de bataille », et les batailles citées dans l'article de chaque militaire. L'infobox ne nomme que les chefs, et Wikidata est incomplet. |
+| 4 | `importer_militaires` | Des militaires choisis hors bataille, par exemple les 26 maréchaux d'Empire. |
+| 5 | `importer_traites` | Les traités, paix et armistices de chaque guerre. |
+| 6 | `construire_chronologie --entourage` | La chronologie de chaque militaire, les lieux de sa vie, sa famille et les personnes citées dans son article. |
+| 7 | `completer_fiches` | Le type de décès, la descendance et les liens de parenté et professionnels. |
+| 8 | `extraire_effectifs` | Les chiffres des forces et des pertes, recalculés depuis les infobox déjà stockées, sans appel réseau. |
+| 9 | `graphe_liens --construire` | Le graphe Réseau (Kùzu), copie de la base pour parcourir les liens entre personnes. |
+
+La commande **`batch`** enchaîne toutes ces étapes en traitements unitaires (une bataille, un militaire ou une guerre à la fois). Chaque traitement est journalisé avec son code retour dans `batch/journal.log`, et un arrêt reprend là où il s'était interrompu :
+
+```bash
+python manage.py batch --arriere-plan     # toutes les étapes, en arrière-plan
+python manage.py batch --bilan            # OK / KO par étape
+```
+
+Les sections qui suivent « Démarrage » détaillent le fonctionnement de chaque commande ; [DEPLOY.md](DEPLOY.md) en donne toutes les options.
 
 ## Démarrage
 
 ```bash
-source .venv/bin/activate
+python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
 python manage.py migrate
 python manage.py importer_batailles            # pilote : Austerlitz + Iéna
@@ -16,6 +85,8 @@ python manage.py runserver                     # http://127.0.0.1:8000/
 `python manage.py createsuperuser` donne accès à l'admin (`/admin/`), où l'on peut corriger les données à la main.
 
 Relancer un import met à jour les données existantes (clé : identifiant Wikidata).
+
+La base (`db.sqlite3`) n'est pas dans le dépôt : elle se construit avec les commandes ci-dessus, ou en entier avec `python manage.py batch`. En développement, la clé secrète Django est générée au premier lancement dans `.secret_key` (exclu de git) ; en production, elle se passe par la variable `DJANGO_SECRET_KEY` (voir [DEPLOY.md](DEPLOY.md)).
 
 ## Traités
 
@@ -167,5 +238,8 @@ Le modèle (Bataille ↔ Participation ↔ Militaire) se traduit en une simple t
 - `batailles/traites.py` et `management/commands/importer_traites.py` : traités des guerres
 - `batailles/fiche.py` et `management/commands/completer_fiches.py` : type de décès, descendance, liens de parenté et professionnels
 - `batailles/views.py` et `templates/` : pages, cartes Leaflet/OpenStreetMap (`static/batailles/carte.js`)
+- `batailles/couleurs.py` et `templatetags/guerres.py` : couleur de chaque guerre (liste, carte, fiche)
+- `management/commands/completer_resumes.py` : courte description des batailles (1er paragraphe Wikipédia)
+- `management/commands/batch.py` et `batailles/journalisation.py` : chaîne complète en traitements unitaires, journalisée avec le module `logging`
 
 Voir [DEPLOY.md](DEPLOY.md) pour toutes les commandes : import, chronologies, déploiement, GitHub, PyPI.
