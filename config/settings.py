@@ -167,7 +167,11 @@ MAILERS = {
 }
 
 # User-Agent exigé par la politique des API Wikimedia
-WIKIMEDIA_USER_AGENT = "NapoleonDB/0.1 (projet pédagogique Django)"
+# Politique User-Agent de Wikimedia : nom, version et un moyen de contact (sinon requêtes bridées, erreur 429)
+WIKIMEDIA_USER_AGENT = os.environ.get(
+    "WIKIMEDIA_USER_AGENT",
+    "NapoleonDB/0.2 (https://github.com/arribo44/napoleon-batailles) python-requests",
+)
 # Cache permanent des réponses Wikipédia / Wikidata (batailles/cache_wikimedia.py), hors de git.
 # Désactivé pendant les tests (réponses simulées) ; WIKIMEDIA_SANS_CACHE=1 pour l'ignorer en lecture.
 import sys as _sys
