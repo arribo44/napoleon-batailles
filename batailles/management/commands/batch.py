@@ -5,9 +5,10 @@ Django dans un sous-processus. Son code retour est testé : 0 → OK, sinon KO (
 commande, 124 = délai dépassé). Tout est journalisé par batailles/journalisation.py (module logging) :
 batch/journal.log (une ligne par lancement) et batch/sorties/<étape>.log (sorties détaillées).
 
-Parallélisme (--paralleles N, 3 par défaut, 4 au plus) : les étapes unitaires lancent N traitements à la
-fois. Le temps est surtout passé à attendre Wikipédia / Wikidata ; au-delà de 4 requêtes simultanées,
-Wikimedia risque de refuser (429). SQLite est en mode WAL avec un délai d'attente (config/settings.py) pour
+Parallélisme (--paralleles N, 1 par défaut, 4 au plus) : les étapes unitaires lancent N traitements à la
+fois. Mesuré le 2026-12-02 : à 3 en parallèle, Wikidata répond 429 (« trop de requêtes ») avec 53 s
+d'attente imposée ; le débit n'augmente pas et le User-Agent risque d'être bloqué. D'où 1 par défaut :
+le parallélisme ne sert que pour des traitements qui n'interrogent pas Wikidata. SQLite est en mode WAL avec un délai d'attente (config/settings.py) pour
 supporter plusieurs écrivains. Un traitement en conflit avec un autre (même personne créée en même temps)
 sort en KO : il est relancé au lancement suivant. Le graphe et les liens entre personnes restent seuls.
 """
@@ -31,7 +32,7 @@ from batailles.models import Bataille, Militaire
 DOSSIER = Path(settings.BASE_DIR) / "batch"
 FICHIER_PID = DOSSIER / "batch.pid"
 DELAI_MAX = 3600  # secondes avant d'abandonner un traitement (KO, code 124)
-PARALLELES_DEFAUT, PARALLELES_MAX = 3, 4
+PARALLELES_DEFAUT, PARALLELES_MAX = 1, 4
 
 # Guerres du second lot, dans l'ordre chronologique : (QID Wikidata, nom) ; titres dans batch/listes/<QID>.txt
 GUERRES_IMPORT = [

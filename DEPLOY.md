@@ -187,7 +187,7 @@ La commande `batch` enchaîne toutes les étapes d'alimentation. Chaque traiteme
 python manage.py batch --arriere-plan                 # toutes les étapes, détaché du terminal
 python manage.py batch relier-militaires fiches       # seulement ces étapes, au premier plan
 python manage.py batch --guerre Q18817 --arriere-plan # seulement les batailles de la Première Coalition et leurs militaires
-python manage.py batch --paralleles 4 --arriere-plan  # 4 traitements à la fois (défaut 3, maximum 4 : limite Wikimedia)
+# --paralleles N (défaut 1) : à éviter avec Wikidata, qui répond 429 (« trop de requêtes ») dès 3 traitements simultanés
 python manage.py batch --bilan                        # OK / DÉJÀ / KO par étape, et liste des KO
 python manage.py batch --arreter                      # arrêt (le traitement interrompu est noté ARRÊT)
 tail -f batch/journal.log                             # suivi
