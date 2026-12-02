@@ -598,6 +598,31 @@ class JournalisationTests(TestCase):
             code = self.commande().lancer("essai", "lent", commande=self.python("import time; time.sleep(5)"))
         self.assertEqual(code, 124)
 
+    def test_paralleles(self):
+        """lancer_tous lance N traitements à la fois, et chacun une seule fois."""
+        import threading
+        import time
+        cmd = self.commande()
+        cmd.paralleles = 3
+        actifs, maxi, vus, verrou = [0], [0], [], threading.Lock()
+
+        def faux_lancer(etape, cible, *arguments):
+            with verrou:
+                actifs[0] += 1
+                maxi[0] = max(maxi[0], actifs[0])
+                vus.append(cible)
+            time.sleep(0.2)
+            with verrou:
+                actifs[0] -= 1
+            self.journal.noter("OK", etape, cible, "0s", 0)
+            return 0
+
+        cmd.lancer = faux_lancer
+        cmd.lancer_tous("essai", [(f"n{i}", ["rien"]) for i in range(7)])
+        self.assertEqual(sorted(vus), [f"n{i}" for i in range(7)])
+        self.assertEqual(maxi[0], 3)
+        self.assertEqual(self.journal.bilan_etape("essai"), "7 OK, 0 DÉJÀ, 0 KO")
+
     def test_reprise_depuis_le_fichier_et_cible_avec_barre(self):
         from .journalisation import Journal, lire_journal
         self.journal.noter("DÉJÀ", "import", "Bataille X | bis", "0s")

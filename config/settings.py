@@ -108,6 +108,13 @@ DATABASES = {
     'default': {
         'ENGINE': 'django.db.backends.sqlite3',
         'NAME': BASE_DIR / 'db.sqlite3',
+        # Plusieurs écrivains (manage.py batch --paralleles) : journal WAL, transactions prises en écriture
+        # d'emblée (pas de blocage mutuel lecture -> écriture) et 30 s d'attente avant « database is locked »
+        'OPTIONS': {
+            'timeout': 30,
+            'transaction_mode': 'IMMEDIATE',
+            'init_command': 'PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL;',
+        },
     }
 }
 

@@ -4,10 +4,18 @@ Chaque traitement porte sur UNE chose (une bataille, un militaire, une guerre) e
 Django dans un sous-processus. Son code retour est testé : 0 → OK, sinon KO (1 = erreur signalée par la
 commande, 124 = délai dépassé). Tout est journalisé par batailles/journalisation.py (module logging) :
 batch/journal.log (une ligne par lancement) et batch/sorties/<étape>.log (sorties détaillées).
+
+Parallélisme (--paralleles N, 3 par défaut, 4 au plus) : les étapes unitaires lancent N traitements à la
+fois. Le temps est surtout passé à attendre Wikipédia / Wikidata ; au-delà de 4 requêtes simultanées,
+Wikimedia risque de refuser (429). SQLite est en mode WAL avec un délai d'attente (config/settings.py) pour
+supporter plusieurs écrivains. Un traitement en conflit avec un autre (même personne créée en même temps)
+sort en KO : il est relancé au lancement suivant. Le graphe et les liens entre personnes restent seuls.
 """
 
 import os
 import signal
+import threading
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 import subprocess
 import sys
 import time
@@ -23,6 +31,7 @@ from batailles.models import Bataille, Militaire
 DOSSIER = Path(settings.BASE_DIR) / "batch"
 FICHIER_PID = DOSSIER / "batch.pid"
 DELAI_MAX = 3600  # secondes avant d'abandonner un traitement (KO, code 124)
+PARALLELES_DEFAUT, PARALLELES_MAX = 3, 4
 
 # Guerres du second lot, dans l'ordre chronologique : (QID Wikidata, nom) ; titres dans batch/listes/<QID>.txt
 GUERRES_IMPORT = [
@@ -68,6 +77,13 @@ class Command(BaseCommand):
     help = ("Chaîne complète d'alimentation, en traitements unitaires journalisés (batch/journal.log). "
             "Étapes : " + " ; ".join(f"{k} : {v}" for k, v in ETAPES.items()))
 
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.paralleles = PARALLELES_DEFAUT
+        self.arret = threading.Event()  # arrêt demandé : plus aucun lancement
+        self.en_cours = {}              # Popen -> (étape, cible, début) des traitements qui tournent
+        self.verrou = threading.Lock()
+
     def add_arguments(self, parser):
         parser.add_argument("etapes", nargs="*", metavar="étape",
                             help="Étapes à lancer, dans l'ordre donné (défaut : toutes) : " + ", ".join(ETAPES))
@@ -79,10 +95,16 @@ class Command(BaseCommand):
         parser.add_argument("--guerre", metavar="QID",
                             help="Limiter aux batailles de cette guerre (QID Wikidata, ex. Q18817) et aux militaires "
                                  "qui y ont participé")
+        parser.add_argument("--paralleles", type=int, default=PARALLELES_DEFAUT, metavar="N",
+                            help=f"Traitements lancés en même temps dans les étapes unitaires "
+                                 f"(défaut {PARALLELES_DEFAUT}, maximum {PARALLELES_MAX} pour ménager Wikimedia)")
 
     # ------------------------------------------------------------------ point d'entrée
 
-    def handle(self, *args, etapes, arriere_plan, arreter, bilan, silencieux, guerre=None, **opts):
+    def handle(self, *args, etapes, arriere_plan, arreter, bilan, silencieux, guerre=None,
+               paralleles=PARALLELES_DEFAUT, **opts):
+        if not 1 <= paralleles <= PARALLELES_MAX:
+            raise CommandError(f"--paralleles : entre 1 et {PARALLELES_MAX}")
         inconnues = [e for e in etapes if e not in ETAPES]
         if inconnues:
             raise CommandError(f"Étape(s) inconnue(s) : {', '.join(inconnues)} (possibles : {', '.join(ETAPES)})")
@@ -91,8 +113,9 @@ class Command(BaseCommand):
         if arreter:
             return self.arreter_batch()
         if arriere_plan:
-            return self.detacher(etapes, guerre)
+            return self.detacher(etapes, guerre, paralleles)
         self.guerre = guerre
+        self.paralleles = paralleles
 
         self.journal = Journal(DOSSIER, console=not silencieux)
         FICHIER_PID.write_text(str(os.getpid()))
@@ -117,11 +140,11 @@ class Command(BaseCommand):
 
     # ------------------------------------------------------------------ pilotage
 
-    def detacher(self, etapes, guerre=None):
+    def detacher(self, etapes, guerre=None, paralleles=PARALLELES_DEFAUT):
         """Relance la commande dans une nouvelle session, sans terminal : tout va dans le journal."""
         if FICHIER_PID.exists() and _vivant(int(FICHIER_PID.read_text())):
             raise CommandError(f"Un batch tourne déjà (pid {FICHIER_PID.read_text()}) : --arreter pour l'arrêter")
-        options = ["--guerre", guerre] if guerre else []
+        options = (["--guerre", guerre] if guerre else []) + ["--paralleles", str(paralleles)]
         p = subprocess.Popen([sys.executable, "manage.py", "batch", *etapes, *options, "--silencieux"],
                              cwd=settings.BASE_DIR, start_new_session=True,
                              stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -151,28 +174,58 @@ class Command(BaseCommand):
         """Lance UN traitement, teste son code retour, l'inscrit au journal. Renvoie le code retour.
 
         `arguments` : arguments de manage.py ; `commande` : autre ligne de commande complète (tests).
+        Appelée depuis plusieurs fils à la fois (voir lancer_tous) : le module logging est sûr entre fils.
         """
-        if self.journal.deja_fait(etape, cible):
+        if self.journal.deja_fait(etape, cible) or self.arret.is_set():
             return 0
         argv = commande or [sys.executable, "manage.py", *arguments]
-        sortie = self.journal.sortie(etape)
-        sortie.info("===== [%s] %s", etape, cible)
-        sortie.info("      %s", " ".join(argv))
         debut = time.monotonic()
+        p = subprocess.Popen(argv, cwd=settings.BASE_DIR, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        with self.verrou:
+            self.en_cours[p] = (etape, cible, debut)
         try:
-            r = subprocess.run(argv, cwd=settings.BASE_DIR, capture_output=True, text=True, timeout=DELAI_MAX)
-            code, texte = r.returncode, (r.stdout or "") + (r.stderr or "")
-        except subprocess.TimeoutExpired as exc:
-            code = 124
-            texte = _texte(exc.stdout) + _texte(exc.stderr) + f"\nDélai de {DELAI_MAX} s dépassé"
-        except Arret:
-            # subprocess.run a déjà tué le sous-processus en sortant
-            self.journal.noter("ARRÊT", etape, cible, f"{time.monotonic() - debut:.0f}s")
-            raise
-        for ligne in texte.splitlines():
-            sortie.info("%s", ligne)
-        self.journal.noter("OK" if code == 0 else "KO", etape, cible, f"{time.monotonic() - debut:.0f}s", code)
+            texte, _ = p.communicate(timeout=DELAI_MAX)
+            code = p.returncode
+        except subprocess.TimeoutExpired:
+            p.kill()
+            texte, _ = p.communicate()
+            code, texte = 124, (texte or "") + f"\nDélai de {DELAI_MAX} s dépassé"
+        finally:
+            with self.verrou:
+                self.en_cours.pop(p, None)
+        # Sorties d'un traitement d'un seul bloc, pour ne pas mêler les lignes des traitements parallèles
+        sortie = self.journal.sortie(etape)
+        sortie.info("===== [%s] %s\n      %s\n%s", etape, cible, " ".join(argv), (texte or "").rstrip())
+        duree = f"{time.monotonic() - debut:.0f}s"
+        if self.arret.is_set() and code != 0:
+            self.journal.noter("ARRÊT", etape, cible, duree)  # tué par l'arrêt : à refaire
+        else:
+            self.journal.noter("OK" if code == 0 else "KO", etape, cible, duree, code)
         return code
+
+    def lancer_tous(self, etape, traitements):
+        """Lance les traitements [(cible, arguments manage.py), …] par self.paralleles à la fois.
+
+        Sur SIGTERM / SIGINT (reçus par le fil principal) : plus aucun lancement, les sous-processus en cours
+        sont arrêtés et notés ARRÊT, puis Arret est relevée.
+        """
+        a_faire = [(c, a) for c, a in traitements if not self.journal.deja_fait(etape, c)]
+        self.debut_etape(etape, len(traitements))
+        with ThreadPoolExecutor(max_workers=self.paralleles, thread_name_prefix=etape) as pool:
+            futurs = {pool.submit(self.lancer, etape, c, *a) for c, a in a_faire}
+            try:
+                while futurs:
+                    _, futurs = wait(futurs, timeout=1, return_when=FIRST_COMPLETED)
+            except Arret:
+                self.arret.set()
+                for f in futurs:
+                    f.cancel()
+                with self.verrou:
+                    processus = list(self.en_cours)
+                for p in processus:
+                    p.terminate()
+                raise
+        self.fin_etape(etape)
 
     def debut_etape(self, etape, nombre):
         self.journal.noter("DÉBUT", etape, f"{nombre} traitement(s)")
@@ -197,54 +250,37 @@ class Command(BaseCommand):
     def etape_import(self):
         en_base = set(Bataille.objects.values_list("wikipedia_titre", flat=True))
         listes = [(qid, nom, _lire_liste(qid)) for qid, nom in GUERRES_IMPORT if not self.guerre or qid == self.guerre]
-        self.debut_etape("import", sum(len(t) for _, _, t in listes))
+        traitements = []
         for qid, nom, titres in listes:
             for titre in titres:
-                if self.journal.deja_fait("import", titre):
-                    continue
-                if titre in en_base:  # importée avant ce batch
+                if titre in en_base and not self.journal.deja_fait("import", titre):  # importée avant ce batch
                     self.journal.noter("DÉJÀ", "import", titre, "0s")
-                    continue
-                self.lancer("import", titre, "importer_batailles", "-v", "0", "--guerre", qid, titre)
-        self.fin_etape("import")
+                traitements.append((titre, ["importer_batailles", "-v", "0", "--guerre", qid, titre]))
+        self.lancer_tous("import", traitements)
 
     def etape_resumes(self):
         pks = list(self.batailles().filter(resume="").order_by("pk").values_list("pk", flat=True))
-        self.debut_etape("resumes", len(pks))
-        for pk in pks:
-            self.lancer("resumes", f"bataille {pk}", "completer_resumes", str(pk))
-        self.fin_etape("resumes")
+        self.lancer_tous("resumes", [(f"bataille {pk}", ["completer_resumes", str(pk)]) for pk in pks])
 
     def etape_relier_batailles(self):
         pks = list(self.batailles().order_by(F("date_debut").asc(nulls_last=True), "pk").values_list("pk", flat=True))
-        self.debut_etape("relier-batailles", len(pks))
-        for pk in pks:
-            # --militaires sans valeur : aucun article de militaire ici (c'est l'étape suivante)
-            self.lancer("relier-batailles", f"bataille {pk}",
-                        "relier_batailles", "--batailles", str(pk), "--militaires", "--sans-graphe")
-        self.fin_etape("relier-batailles")
+        # --militaires sans valeur : aucun article de militaire ici (c'est l'étape suivante)
+        self.lancer_tous("relier-batailles", [
+            (f"bataille {pk}", ["relier_batailles", "--batailles", str(pk), "--militaires", "--sans-graphe"]) for pk in pks])
 
     def etape_relier_militaires(self):
         pks = list(self.militaires().order_by("pk").values_list("pk", flat=True))
-        self.debut_etape("relier-militaires", len(pks))
-        for pk in pks:
-            # --batailles sans valeur : aucun article de bataille ici (fait à l'étape précédente)
-            self.lancer("relier-militaires", f"militaire {pk}",
-                        "relier_batailles", "--batailles", "--militaires", str(pk), "--sans-graphe")
-        self.fin_etape("relier-militaires")
+        # --batailles sans valeur : aucun article de bataille ici (fait à l'étape précédente)
+        self.lancer_tous("relier-militaires", [
+            (f"militaire {pk}", ["relier_batailles", "--batailles", "--militaires", str(pk), "--sans-graphe"]) for pk in pks])
 
     def etape_traites(self):
         guerres = [self.guerre] if self.guerre else GUERRES_TRAITES
-        self.debut_etape("traites", len(guerres))
-        for qid in guerres:
-            self.lancer("traites", f"guerre {qid}", "importer_traites", qid)
-        self.fin_etape("traites")
+        self.lancer_tous("traites", [(f"guerre {qid}", ["importer_traites", qid]) for qid in guerres])
 
     def _graphe(self, etape):
-        self.debut_etape(etape, 1)
-        self.journal.oublier(etape, "graphe")  # toujours refait
-        self.lancer(etape, "graphe", "graphe_liens", "--construire")
-        self.fin_etape(etape)
+        self.journal.oublier(etape, "graphe")  # toujours refait ; un seul écrivain Kùzu
+        self.lancer_tous(etape, [("graphe", ["graphe_liens", "--construire"])])
 
     def etape_graphe(self):
         self._graphe("graphe")
@@ -254,25 +290,17 @@ class Command(BaseCommand):
 
     def etape_entourage(self):
         pks = list(self.militaires().filter(entourage_maj__isnull=True).order_by("pk").values_list("pk", flat=True))
-        self.debut_etape("entourage", len(pks))
-        for pk in pks:
-            self.lancer("entourage", f"militaire {pk}", "construire_chronologie", str(pk), "--entourage")
-        self.fin_etape("entourage")
+        self.lancer_tous("entourage", [(f"militaire {pk}", ["construire_chronologie", str(pk), "--entourage"]) for pk in pks])
 
     def etape_fiches(self):
         pks = list(self.militaires().filter(fiche_maj__isnull=True).order_by("pk").values_list("pk", flat=True))
-        self.debut_etape("fiches", len(pks))
-        for pk in pks:
-            # Sans le graphe ni les liens entre personnes : traitements globaux, faits une fois à la fin
-            self.lancer("fiches", f"militaire {pk}",
-                        "completer_fiches", str(pk), "--sans-graphe", "--sans-liens-personnes")
-        self.fin_etape("fiches")
+        # Sans le graphe ni les liens entre personnes : traitements globaux, faits une fois à la fin
+        self.lancer_tous("fiches", [
+            (f"militaire {pk}", ["completer_fiches", str(pk), "--sans-graphe", "--sans-liens-personnes"]) for pk in pks])
 
     def etape_liens_personnes(self):
-        self.debut_etape("liens-personnes", 1)
         self.journal.oublier("liens-personnes", "global")  # toujours refait
-        self.lancer("liens-personnes", "global", "completer_fiches", "--liens-personnes", "--sans-graphe")
-        self.fin_etape("liens-personnes")
+        self.lancer_tous("liens-personnes", [("global", ["completer_fiches", "--liens-personnes", "--sans-graphe"])])
 
     # ------------------------------------------------------------------ bilan
 
