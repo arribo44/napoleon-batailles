@@ -32,6 +32,7 @@ from batailles.models import Bataille, Militaire
 DOSSIER = Path(settings.BASE_DIR) / "batch"
 FICHIER_PID = DOSSIER / "batch.pid"
 DELAI_MAX = 3600  # secondes avant d'abandonner un traitement (KO, code 124)
+DELAI_CACHE = 4 * 3600  # préchargement d'une guerre entière ; ce qui est chargé reste acquis en cas de dépassement
 PARALLELES_DEFAUT, PARALLELES_MAX = 1, 4
 
 # Guerres du second lot, dans l'ordre chronologique : (QID Wikidata, nom) ; titres dans batch/listes/<QID>.txt
@@ -50,6 +51,7 @@ GUERRES_TRAITES = ["Q18817", "Q26749", "Q689128", "Q249232", "Q605977", "Q152499
                    "Q138107", "Q2724511"]
 
 ETAPES = {
+    "cache": "précharger le cache Wikipédia / Wikidata pour les guerres du second lot (une guerre à la fois)",
     "import": "importer les batailles du second lot, une par une, rattachées à leur guerre",
     "resumes": "courte description (1er paragraphe Wikipédia) des batailles qui n'en ont pas",
     "relier-batailles": "article de chaque bataille (et ordres de bataille) : relier les militaires cités",
@@ -171,7 +173,7 @@ class Command(BaseCommand):
 
     # ------------------------------------------------------------------ un traitement
 
-    def lancer(self, etape, cible, *arguments, commande=None):
+    def lancer(self, etape, cible, *arguments, commande=None, delai=None):
         """Lance UN traitement, teste son code retour, l'inscrit au journal. Renvoie le code retour.
 
         `arguments` : arguments de manage.py ; `commande` : autre ligne de commande complète (tests).
@@ -185,12 +187,12 @@ class Command(BaseCommand):
         with self.verrou:
             self.en_cours[p] = (etape, cible, debut)
         try:
-            texte, _ = p.communicate(timeout=DELAI_MAX)
+            texte, _ = p.communicate(timeout=delai or DELAI_MAX)
             code = p.returncode
         except subprocess.TimeoutExpired:
             p.kill()
             texte, _ = p.communicate()
-            code, texte = 124, (texte or "") + f"\nDélai de {DELAI_MAX} s dépassé"
+            code, texte = 124, (texte or "") + f"\nDélai de {delai or DELAI_MAX} s dépassé"
         finally:
             with self.verrou:
                 self.en_cours.pop(p, None)
@@ -204,7 +206,7 @@ class Command(BaseCommand):
             self.journal.noter("OK" if code == 0 else "KO", etape, cible, duree, code)
         return code
 
-    def lancer_tous(self, etape, traitements):
+    def lancer_tous(self, etape, traitements, delai=None):
         """Lance les traitements [(cible, arguments manage.py), …] par self.paralleles à la fois.
 
         Sur SIGTERM / SIGINT (reçus par le fil principal) : plus aucun lancement, les sous-processus en cours
@@ -213,7 +215,7 @@ class Command(BaseCommand):
         a_faire = [(c, a) for c, a in traitements if not self.journal.deja_fait(etape, c)]
         self.debut_etape(etape, len(traitements))
         with ThreadPoolExecutor(max_workers=self.paralleles, thread_name_prefix=etape) as pool:
-            futurs = {pool.submit(self.lancer, etape, c, *a) for c, a in a_faire}
+            futurs = {pool.submit(self.lancer, etape, c, *a, delai=delai) for c, a in a_faire}
             try:
                 while futurs:
                     _, futurs = wait(futurs, timeout=1, return_when=FIRST_COMPLETED)
@@ -247,6 +249,10 @@ class Command(BaseCommand):
         return qs
 
     # ------------------------------------------------------------------ étapes
+
+    def etape_cache(self):
+        guerres = [qid for qid, _ in GUERRES_IMPORT if not self.guerre or qid == self.guerre]
+        self.lancer_tous("cache", [(f"guerre {qid}", ["precharger_cache", qid]) for qid in guerres], delai=DELAI_CACHE)
 
     def etape_import(self):
         en_base = set(Bataille.objects.values_list("wikipedia_titre", flat=True))

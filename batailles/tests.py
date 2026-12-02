@@ -606,7 +606,7 @@ class JournalisationTests(TestCase):
         cmd.paralleles = 3
         actifs, maxi, vus, verrou = [0], [0], [], threading.Lock()
 
-        def faux_lancer(etape, cible, *arguments):
+        def faux_lancer(etape, cible, *arguments, delai=None):
             with verrou:
                 actifs[0] += 1
                 maxi[0] = max(maxi[0], actifs[0])
