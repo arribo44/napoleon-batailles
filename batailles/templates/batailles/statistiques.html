@@ -120,19 +120,6 @@ Le filtre s'applique à toute la page ; survolez les graphiques pour le détail,
 <p class="sous">* Pertes incomplètes : l'infobox ne donne que les morts (ni blessés, ni total). Taux de pertes = pertes totales / hommes engagés.
 Les batailles sans camp français identifié n'ont pas de colonne France / Adversaires.</p>
 
-<h2>Chiffres à vérifier (<span id="nb-a-verifier">{{ a_verifier|length }}</span>)</h2>
-{% if a_verifier %}
-<p class="sous">Chiffres dont l'analyse est incertaine. Corrigez-les dans l'<a href="{% url 'admin:batailles_effectif_changelist' %}?a_verifier__exact=1">admin</a>.</p>
-<table class="table-stats">
-  <tr><th>Bataille</th><th>Camp</th><th>Catégorie retenue</th><th>Valeur</th><th>Texte de l'infobox</th></tr>
-  {% for e in a_verifier %}
-  <tr data-guerre="{{ e.bataille.guerre_id|default:'aucune' }}"><td><a href="{{ e.bataille.get_absolute_url }}">{{ e.bataille.nom }}</a></td><td>{{ e.camp }}</td><td>{{ e.get_categorie_display }}</td>
-      <td class="nb">{{ e.valeur_min }}{% if e.valeur_max != e.valeur_min %} – {{ e.valeur_max }}{% endif %}</td><td>{{ e.texte }}</td></tr>
-  {% endfor %}
-</table>
-{% else %}
-<p>Aucun : tous les chiffres ont été reconnus sans ambiguïté.</p>
-{% endif %}
 
 {% else %}
 <p>Aucune donnée de forces ou de pertes. Importez des batailles (<code>python manage.py importer_batailles</code>) ou recalculez les chiffres (<code>python manage.py extraire_effectifs</code>).</p>
@@ -150,7 +137,7 @@ Sources : article Wikipédia (« fusillé », « mortellement blessé »…), Wi
 </div>
 <div class="table-defile"><table class="table-stats" id="table-deces"></table></div>
 <div class="deces-liste" id="listes-deces"></div>
-<p class="sous">Classement automatique : à vérifier. Corrigez-le dans l'<a href="{% url 'admin:batailles_militaire_changelist' %}">admin</a> (case « décès corrigé à la main » pour qu'il ne soit plus recalculé).</p>
+<p class="sous">Classement automatique, d'après l'article Wikipédia et Wikidata.{% if user.is_staff %} Corrigez-le dans l'<a href="{% url 'admin:batailles_militaire_changelist' %}">admin</a> (case « décès corrigé à la main » pour qu'il ne soit plus recalculé).{% endif %}</p>
 {% else %}
 <p>Pas encore analysé : <code>python manage.py completer_fiches --tous</code>.</p>
 {% endif %}

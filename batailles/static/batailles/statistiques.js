@@ -501,13 +501,6 @@
     });
     const nb = document.getElementById("nb-detail");
     if (nb) nb.textContent = n;
-    let v = 0;
-    document.querySelectorAll("tr[data-guerre]").forEach((tr) => {
-      tr.hidden = !garder(tr.dataset.guerre === "aucune" ? null : tr.dataset.guerre);
-      if (!tr.hidden) v++;
-    });
-    const nbv = document.getElementById("nb-a-verifier");
-    if (nbv) nbv.textContent = v;
   }
 
   // ------------------------------------------------------------------ décès des militaires

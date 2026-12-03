@@ -1,0 +1,19 @@
+{% extends "admin/index.html" %}
+{% load controle %}
+{% block content %}
+{% a_controler as c %}
+<div class="module" id="a-controler" style="margin-bottom: 20px">
+  <table style="width: 100%">
+    <caption>À contrôler</caption>
+    <tr><th scope="row"><a href="{% url 'admin:batailles_effectif_changelist' %}?a_verifier__exact=1">Chiffres à vérifier</a></th>
+        <td style="text-align: right"><b>{{ c.a_verifier }}</b></td></tr>
+    <tr><th scope="row"><a href="{% url 'admin:batailles_effectif_changelist' %}?valide__exact=1">Chiffres validés à la main</a></th>
+        <td style="text-align: right">{{ c.valides }}</td></tr>
+    <tr><th scope="row"><a href="{% url 'admin:batailles_militaire_changelist' %}?type_deces__exact=inconnu">Décès sans cause précisée</a></th>
+        <td style="text-align: right">{{ c.deces_inconnus }}</td></tr>
+  </table>
+  <p class="help" style="padding: 0 10px">Lignes « à vérifier » : analyse incertaine des infobox. Toute correction coche « validé à la main » :
+  les recalculs gardent alors la ligne telle quelle.</p>
+</div>
+{{ block.super }}
+{% endblock %}

@@ -1143,3 +1143,19 @@ class EffectifsLectureTests(TestCase):
         self.assertEqual(self.lire("Lérida : 8 000 tués, blessés ou prisonniers\nMargalef : 3 000 tués, blessés ou prisonniers"),
                          [("pertes", 8000, False), ("pertes", 3000, False)])
         self.assertEqual(self.lire("12 000 morts\n15 000 morts"), [("morts", 12000, True), ("morts", 15000, True)])
+
+
+class PagesAdminTests(TestCase):
+    def test_controle_reserve_a_l_admin(self):
+        from django.contrib.auth.models import User
+        from .models import Bataille, Effectif
+        b = Bataille.objects.create(nom="B", wikidata_id="Q3", wikipedia_titre="B", date_debut=datetime.date(1800, 1, 1))
+        Effectif.objects.create(bataille=b, camp=1, section="pertes", categorie="morts", valeur_min=5, valeur_max=5,
+                                a_verifier=True, texte="5 morts")
+        public = self.client.get("/statistiques/").content.decode()
+        self.assertNotIn("Chiffres à vérifier", public)
+        self.assertNotIn("/admin/batailles/", public)
+        self.client.force_login(User.objects.create_superuser("admin", "", "x"))
+        admin = self.client.get("/admin/").content.decode()
+        self.assertIn("À contrôler", admin)
+        self.assertIn("?a_verifier__exact=1", admin)

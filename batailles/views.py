@@ -388,7 +388,6 @@ def statistiques(request):
     """Statistiques filtrables par guerre : toutes les données partent dans la page, le filtre est appliqué
     dans le navigateur (statistiques.js), sans rechargement ; ?guerre= donne le filtre initial."""
     from .issues import LIBELLES, classer_issue
-    from .models import Effectif
     batailles = list(Bataille.objects.exclude(date_debut__year__lt=ANNEE_DEBUT_STATS).defer("infobox", "resume")
                      .select_related("guerre").prefetch_related("effectifs")
                      .order_by(F("date_debut").asc(nulls_last=True), "nom"))
@@ -420,7 +419,6 @@ def statistiques(request):
         "guerres": guerres,
         "guerre": guerre,
         "nb_sans_guerre": sum(1 for b in batailles if not b.guerre_id),
-        "a_verifier": Effectif.objects.filter(a_verifier=True).select_related("bataille"),
         "deces": deces,
         "donnees_stats": {
             "batailles": lignes,
