@@ -4,6 +4,8 @@ __pycache__/
 db.sqlite3
 cache_wikimedia.sqlite3*
 staticfiles/
+# Portraits ajoutés à la main (droits à vérifier avant toute publication)
+media/
 dist/
 build/
 *.egg-info/

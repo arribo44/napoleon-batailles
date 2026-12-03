@@ -545,6 +545,26 @@ class TexteBatailleTests(TestCase):
             {"belligérants": "Coalition", "commandants": "Ludwig von Wallmoden", "pertes": "800 pertes"}])  # pas Davout
 
 
+class PortraitLocalTests(TestCase):
+    """Portrait ajouté à la main : prioritaire sur l'image Wikimedia, affiché sur la fiche et dans les listes."""
+
+    def test_portrait_prioritaire(self):
+        import tempfile
+
+        from django.core.files.base import ContentFile
+        from django.test import override_settings
+        from django.urls import reverse
+
+        with tempfile.TemporaryDirectory() as dossier, override_settings(MEDIA_ROOT=dossier):
+            m = Militaire.objects.create(nom="Du Bosc", wikidata_id="Q2825192", image_url="https://commons/x.jpg")
+            self.assertEqual(m.portrait_url, "https://commons/x.jpg")
+            m.portrait.save("gravure.JPG", ContentFile(b"jpeg"), save=True)
+            self.assertEqual(m.portrait.name, "portraits/Q2825192.jpg")
+            self.assertEqual(m.portrait_url, "/media/portraits/Q2825192.jpg")
+            self.assertContains(self.client.get(m.get_absolute_url()), 'src="/media/portraits/Q2825192.jpg"')
+            self.assertContains(self.client.get(reverse("militaires")), "/media/portraits/Q2825192.jpg")
+
+
 class LiaisonTests(TestCase):
     HTML = """<div class="mw-parser-output"><table class="infobox_v2"><tr><td><a href="/wiki/Napol%C3%A9on_Ier">Napoléon</a></td></tr></table>
     <div class="mw-heading"><h2>Contexte</h2></div><p>Le plan de <a href="/wiki/Karl_Mack">Mack</a> échoue.</p>

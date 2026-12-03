@@ -111,7 +111,7 @@ def construire_graphe(chemin=CHEMIN_DEFAUT, journal=print):
         personnes[m.wikidata_id] = {
             "id": m.wikidata_id, "nom": m.nom, "description": m.description,
             "naissance": _iso(m.date_naissance), "deces": _iso(m.date_deces),
-            "militaire": m.pk, "categorie": m.get_categorie_display(), "image": m.image_url, "sexe": m.sexe,
+            "militaire": m.pk, "categorie": m.get_categorie_display(), "image": m.portrait_url, "sexe": m.sexe,
         }
     fiches = {p.wikidata_id: p for p in Personne.objects.all()}
 

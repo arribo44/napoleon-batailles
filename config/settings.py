@@ -156,6 +156,10 @@ USE_TZ = True
 STATIC_URL = 'static/'
 STATIC_ROOT = BASE_DIR / 'staticfiles'  # cible de collectstatic
 
+# Portraits ajoutés à la main (absents de Wikimedia Commons) : hors Git, à sauvegarder avec la base
+MEDIA_URL = 'media/'
+MEDIA_ROOT = BASE_DIR / 'media'
+
 
 # Email
 # https://docs.djangoproject.com/en/6.1/topics/email/#topic-email-configuration

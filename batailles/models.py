@@ -1,5 +1,12 @@
+from django.core.validators import FileExtensionValidator
 from django.db import models
 from django.urls import reverse
+
+
+def _chemin_portrait(militaire, fichier):
+    """media/portraits/Q2825192.jpg : un fichier par militaire, nommé d'après son QID."""
+    ext = fichier.rsplit(".", 1)[-1].lower() if "." in fichier else "jpg"
+    return f"portraits/{militaire.wikidata_id or militaire.pk}.{ext}"
 
 
 class Guerre(models.Model):
@@ -130,6 +137,12 @@ class Militaire(models.Model):
     est_marechal = models.BooleanField(default=False)
     categorie = models.CharField(max_length=20, choices=Categorie.choices, default=Categorie.AUTRE)
     image_url = models.URLField(max_length=1000, blank=True)  # Wikimedia Commons (P18)
+    # Portrait ajouté à la main (absent de Wikimedia) : prioritaire, jamais écrasé par un import
+    portrait = models.FileField(
+        "portrait local", upload_to=_chemin_portrait, blank=True,
+        validators=[FileExtensionValidator(["jpg", "jpeg", "png", "webp", "gif"])],
+        help_text="Image ajoutée à la main, affichée à la place de celle de Wikimedia Commons (dossier media/, hors Git)",
+    )
     chronologie_maj = models.DateTimeField("chronologie faite le", null=True, blank=True)
     entourage_maj = models.DateTimeField(
         "entourage fait le", null=True, blank=True,
@@ -163,6 +176,11 @@ class Militaire(models.Model):
 
     def get_absolute_url(self):
         return reverse("militaire_detail", args=[self.pk])
+
+    @property
+    def portrait_url(self):
+        """Portrait local s'il y en a un, sinon l'image Wikimedia Commons."""
+        return self.portrait.url if self.portrait else self.image_url
 
     @staticmethod
     def categorie_depuis(grades, est_souverain=False):
@@ -304,6 +322,11 @@ class Personne(models.Model):
 
     class Meta:
         ordering = ["nom"]
+
+    @property
+    def portrait_url(self):
+        """Portrait local de sa fiche Militaire s'il y en a un, sinon l'image Wikimedia Commons."""
+        return self.militaire.portrait_url if self.militaire_id and self.militaire.portrait else self.image_url
 
     def __str__(self):
         return self.nom

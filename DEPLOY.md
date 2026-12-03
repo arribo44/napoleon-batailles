@@ -222,6 +222,7 @@ La base est un seul fichier SQLite :
 
 ```bash
 cp db.sqlite3 sauvegardes/db-$(date +%F).sqlite3                       # copie simple
+tar czf sauvegardes/media-$(date +%F).tgz media/                          # portraits ajoutés à la main
 python manage.py dumpdata batailles --indent 2 > batailles.json         # export JSON
 python manage.py loaddata batailles.json                                # réimport
 ```
@@ -251,8 +252,10 @@ python manage.py collectstatic --noinput        # copie CSS/JS dans staticfiles/
 python manage.py check --deploy                 # liste les réglages de sécurité à revoir
 
 pip install gunicorn
-gunicorn config.wsgi --bind 0.0.0.0:8000        # derrière un proxy (nginx…) qui sert staticfiles/
+gunicorn config.wsgi --bind 0.0.0.0:8000        # derrière un proxy (nginx…) qui sert staticfiles/ et media/
 ```
+
+Les portraits ajoutés à la main dans l'admin (champ « portrait local » d'un militaire, pour une image absente de Wikimedia Commons) sont dans `media/portraits/`. Django ne les sert qu'en développement : en production, le proxy doit servir `media/` à l'adresse `/media/`. Ce dossier est hors Git ; sauvegardez-le avec la base.
 
 Les tuiles OpenStreetMap exigent un en-tête `Referer`. Le réglage `SECURE_REFERRER_POLICY = "strict-origin-when-cross-origin"` de `settings.py` est donc à conserver.
 
@@ -268,7 +271,7 @@ git init -b main
 git status                          # vérifier ce qui sera commité
 ```
 
-Le `.gitignore` exclut `.venv/`, `db.sqlite3`, `staticfiles/`, `dist/` et `build/`. Ne commitez jamais de clé secrète ni de jeton.
+Le `.gitignore` exclut `.venv/`, `db.sqlite3`, `staticfiles/`, `media/`, `dist/` et `build/`. Ne commitez jamais de clé secrète ni de jeton.
 
 ```bash
 git add .

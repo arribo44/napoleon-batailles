@@ -1,5 +1,5 @@
 <a class="carte-m" href="{{ m.get_absolute_url }}">
-  <div class="img" {% if m.image_url %}style="background-image:url('{{ m.image_url }}')"{% endif %}>{% if not m.image_url %}👤{% endif %}</div>
+  <div class="img" {% if m.portrait_url %}style="background-image:url('{{ m.portrait_url }}')"{% endif %}>{% if not m.portrait_url %}👤{% endif %}</div>
   <div class="info"><b>{{ m.nom }}</b>
     {% if m.date_naissance %}{{ m.date_naissance|date:"Y" }}–{{ m.date_deces|date:"Y" }}<br>{% endif %}
     <span class="badge {{ m.categorie }}">{{ m.get_categorie_display }}</span>{% if role %}<span class="badge {{ role }}">{{ role }}</span>{% endif %}

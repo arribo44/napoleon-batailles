@@ -487,6 +487,11 @@ def reseau(request):
         if id_ and any(p["id"] == id_ for p in tous):
             resultat = g.ajouter_raisons(graphe.explorer(id_, profondeur, types))
     personnes = [p for p in tous if p["id"] in choisis]
+    # Portraits locaux ajoutés depuis la construction du graphe : pris en compte sans le reconstruire
+    portraits = {m.wikidata_id: m.portrait.url for m in Militaire.objects.exclude(portrait="")}
+    for p in personnes + list((resultat or {}).get("noeuds", {}).values()):
+        if p.get("id") in portraits:
+            p["image"] = portraits[p["id"]]
 
     contexte = {"personnes": personnes, "nb_graphe": len(tous), "resultat": resultat, "profondeur": profondeur, "types": types,
                 "types_choix": [("famille", "Famille"), ("mariage", "Mariage"), ("professionnel", "Liens professionnels"),
