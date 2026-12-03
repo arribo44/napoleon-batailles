@@ -138,7 +138,14 @@ class Effectif(models.Model):
     valeur_max = models.PositiveIntegerField()
     approximatif = models.BooleanField(default=False, help_text="« environ », « plus de »…")
     a_verifier = models.BooleanField(default=False, help_text="Analyse incertaine : à contrôler dans l'admin")
+    valide = models.BooleanField(
+        "validé à la main", default=False,
+        help_text="Corrigé ou validé dans l'admin : un recalcul des chiffres garde la ligne telle quelle",
+    )
     texte = models.CharField(max_length=500, help_text="Ligne d'origine de l'infobox")
+    valeur_source = models.PositiveIntegerField(
+        null=True, blank=True, help_text="Valeur lue à l'origine (retrouver la ligne au recalcul, même corrigée)",
+    )
 
     class Meta:
         ordering = ["bataille__date_debut", "camp", "section", "categorie"]

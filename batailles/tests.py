@@ -1073,3 +1073,37 @@ class EffectifsNavalsTests(TestCase):
                           ("canons", 1820, False)])
         pertes = analyser("149 morts\n6 navires endommagés\n1 brûlot coulé", "pertes")
         self.assertEqual([r["categorie"] for r in pertes], ["morts", "navires", "navires"])
+
+
+class EffectifValideTests(TestCase):
+    def test_ligne_validee_gardee_au_recalcul(self):
+        from django.contrib.admin.sites import site
+        from django.test import RequestFactory
+
+        from .effectifs import remplir_effectifs
+        from .models import Bataille, Effectif
+        b = Bataille.objects.create(nom="Bataille du cap X", wikidata_id="Q1", wikipedia_titre="X", camps=[
+            {"belligérants": "Royaume de France", "forces en présence": "28 navires de ligne\n3 hommes"},
+            {"belligérants": "Royaume-Uni", "forces en présence": "30 navires de ligne"}])
+        remplir_effectifs(b)
+        e = b.effectifs.get(texte="3 hommes")
+        self.assertEqual((e.categorie, e.valeur_source), ("hommes", 3))
+
+        # Correction dans l'admin (liste modifiable) : « validé à la main » se coche tout seul
+        from django.contrib.auth.models import User
+        requete = RequestFactory().post("/")
+        requete.user = User.objects.create_superuser("admin", "", "x")
+        admin = site._registry[Effectif]
+        from django.forms import modelform_factory
+        form = modelform_factory(Effectif, form=admin.get_changelist_form(requete), fields=admin.list_editable)(instance=e, data={
+            "categorie": "navires", "valeur_min": 3, "valeur_max": 3, "a_verifier": "", "valide": ""})
+        self.assertTrue(form.is_valid(), form.errors)
+        admin.save_model(requete, form.save(commit=False), form, change=True)
+        e.refresh_from_db()
+        self.assertEqual((e.categorie, e.valide, e.a_verifier), ("navires", True, False))
+
+        # Recalcul : la ligne corrigée reste, sans doublon ; les autres sont refaites
+        remplir_effectifs(b)
+        self.assertEqual(sorted(b.effectifs.values_list("texte", "categorie", "valide")),
+                         [("28 navires de ligne", "navires", False), ("3 hommes", "navires", True),
+                          ("30 navires de ligne", "navires", False)])

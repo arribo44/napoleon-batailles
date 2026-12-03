@@ -72,10 +72,24 @@ class PersonneAdmin(admin.ModelAdmin):
 
 @admin.register(Effectif)
 class EffectifAdmin(admin.ModelAdmin):
-    list_display = ["bataille", "camp", "section", "categorie", "valeur_min", "valeur_max", "approximatif", "a_verifier", "texte"]
-    list_filter = ["a_verifier", "section", "categorie", "bataille"]
-    list_editable = ["categorie", "valeur_min", "valeur_max", "a_verifier"]
+    """Chiffres des infobox. Toute modification (catégorie, valeurs, « à vérifier ») coche « validé à la main » :
+    la ligne est alors gardée telle quelle par les recalculs (import, extraire_effectifs)."""
+
+    list_display = ["bataille", "camp", "section", "categorie", "valeur_min", "valeur_max", "approximatif", "a_verifier",
+                    "valide", "texte"]
+    list_filter = ["a_verifier", "valide", "section", "categorie", "bataille"]
+    list_editable = ["categorie", "valeur_min", "valeur_max", "a_verifier", "valide"]
     search_fields = ["texte", "bataille__nom"]
+    readonly_fields = ["valeur_source"]
+
+    def save_model(self, request, obj, form, change):
+        modifie = set(form.changed_data)
+        if "valide" in modifie:  # case cochée ou décochée à la main : on suit ce choix
+            if obj.valide:
+                obj.a_verifier = False
+        elif modifie & {"categorie", "valeur_min", "valeur_max", "a_verifier", "camp", "section", "approximatif"}:
+            obj.valide, obj.a_verifier = True, False
+        super().save_model(request, obj, form, change)
 
 
 @admin.register(LienPersonne)

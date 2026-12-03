@@ -139,23 +139,29 @@ def remplir_effectifs(bataille):
     Un camp sans morts ni blessés dans l'infobox reprend ceux lus dans le récit de l'article
     (infobox["pertes_recit"], voir importation.pertes_du_recit), marqués à vérifier.
     """
+    # Lignes validées à la main : gardées telles quelles ; la ligne d'infobox qui les a produites n'est pas relue
+    validees = list(bataille.effectifs.filter(valide=True))
+    deja = {(e.camp, e.section, e.texte, e.valeur_source) for e in validees}
     lignes = []
     recit = (bataille.infobox or {}).get("pertes_recit", {}).get("camps", {})
     for i, camp in enumerate(bataille.camps, 1):
         for cle, section in SECTIONS.items():
             for r in analyser(camp.get(cle, ""), section):
                 lignes.append(Effectif(bataille=bataille, camp=i, section=section, **r))
-        if not any(l.camp == i and l.section == S.PERTES and l.categorie in PERTES_HUMAINES for l in lignes):
+        if not any(l.camp == i and l.section == S.PERTES and l.categorie in PERTES_HUMAINES for l in lignes + validees):
             for t in recit.get(str(i), []):
                 for r in analyser(t, S.PERTES):
                     r.update(a_verifier=True, texte=f"Récit de l'article : {t}")
                     lignes.append(Effectif(bataille=bataille, camp=i, section=S.PERTES, **r))
+    for l in lignes:
+        l.valeur_source = l.valeur_min
+    lignes = [l for l in lignes if (l.camp, l.section, l.texte, l.valeur_source) not in deja]
     with transaction.atomic():
-        bataille.effectifs.all().delete()
+        bataille.effectifs.filter(valide=False).delete()
         Effectif.objects.bulk_create(lignes)
         bataille.camp_francais = camp_francais(bataille)
         bataille.save(update_fields=["camp_francais"])
-    return lignes
+    return lignes + validees
 
 
 def remplir_tout():
