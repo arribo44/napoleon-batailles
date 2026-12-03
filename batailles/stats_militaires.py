@@ -63,12 +63,12 @@ def departement(qid_lieu, profondeur=8):
         if not q or q in vus:
             return None
         vus.add(q)
-        e = cache.lire_un("entites", q)
-        if not e or "missing" in e:
+        e = cache.faits(q)
+        if not e:
             return None
-        if Q_DEPARTEMENT in w.qids_de(e, "P31"):
-            return w.libelle(e)
-        q = (w.qids_de(e, "P131") or [None])[0]
+        if Q_DEPARTEMENT in e["P31"]:
+            return e["libelle"]
+        q = (e["P131"] or [None])[0]
     return None
 
 
@@ -77,7 +77,7 @@ def _annee(d):
 
 
 def _calculer():
-    batailles = {b.pk: b for b in Bataille.objects.all()}
+    batailles = {b.pk: b for b in Bataille.objects.defer("infobox", "camps", "resume", "issue", "legende_image")}
     guerres = {g.pk: g.nom for g in Guerre.objects.all()}
     b_json = {}
     for b in batailles.values():
@@ -101,7 +101,7 @@ def _calculer():
     familles = _familles()
 
     militaires = []
-    for m in Militaire.objects.order_by("nom"):
+    for m in Militaire.objects.defer("deces_justification", "descendance").order_by("nom"):
         nai, dec = _annee(m.date_naissance), _annee(m.date_deces)
         bs, anciennes, fr = [], set(), False
         for bid, role, camp in parts.get(m.pk, []):

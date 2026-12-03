@@ -9,7 +9,8 @@ Tables (une ligne par élément, contenu JSON compressé par zlib) :
 - pages     : article rendu de fr.wikipedia (titre canonique, QID, HTML, propriétés), par titre demandé ;
 - titres    : titre Wikipédia -> QID (None si la page n'a pas d'élément Wikidata) ;
 - resumes   : premier paragraphe d'un article ("" s'il n'y en a pas) ;
-- requetes  : réponse d'une requête SPARQL, par texte de la requête.
+- requetes  : réponse d'une requête SPARQL ou d'un appel d'API, par texte de la requête ;
+- faits     : extrait léger d'une entité pour les statistiques (libellé, pays, lieu…), voir faits().
 
 Pas d'expiration : `manage.py cache_wikimedia` pour voir, oublier ou vider ; WIKIMEDIA_SANS_CACHE=1 dans
 l'environnement pour ignorer le cache en lecture (les réponses fraîches le mettent alors à jour).
@@ -25,7 +26,7 @@ from datetime import datetime
 
 from django.conf import settings
 
-TABLES = ("entites", "pages", "titres", "resumes", "requetes")
+TABLES = ("entites", "pages", "titres", "resumes", "requetes", "faits")
 _local = threading.local()
 
 
@@ -76,6 +77,29 @@ def lire(table, cles):
     return res
 
 
+_FAITS = {}
+
+
+def faits(qid):
+    """Ce que les statistiques lisent d'une entité (libellé, P17, P31, P131, P276, dissous ?), mémorisé.
+
+    Les entités complètes (France : plusieurs Mo) sont longues à décoder : une page qui en lit des milliers
+    passe ainsi de 20 s à moins d'une seconde. None si l'entité n'est pas dans le cache.
+    """
+    if qid not in _FAITS:
+        f = lire_un("faits", qid, "absent") if qid else None
+        if f == "absent":  # calculé une fois depuis l'entité, puis gardé dans la table faits
+            from . import wikimedia as w
+            e = lire_un("entites", qid)
+            f = None if not e or "missing" in e else {
+                "libelle": w.libelle(e), "dissous": bool(w.valeurs(e, "P576")),
+                **{p: w.qids_de(e, p) for p in ("P17", "P31", "P131", "P276")}}
+            if e:
+                ecrire("faits", {qid: f})
+        _FAITS[qid] = f
+    return _FAITS[qid]
+
+
 def lire_un(table, cle, defaut=None):
     return lire(table, [cle]).get(cle, defaut)
 
@@ -90,6 +114,10 @@ def ecrire(table, valeurs):
     try:
         c.executemany(f"INSERT OR REPLACE INTO {table} (cle, valeur, date) VALUES (?, ?, ?)",
                       [(k, _coder(v), date) for k, v in valeurs.items()])
+        if table == "entites":  # entité mise à jour : son extrait sera recalculé
+            c.executemany("DELETE FROM faits WHERE cle = ?", [(k,) for k in valeurs])
+            for k in valeurs:
+                _FAITS.pop(k, None)
         c.execute("COMMIT")
     except BaseException:
         c.execute("ROLLBACK")

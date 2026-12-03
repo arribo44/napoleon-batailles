@@ -1004,3 +1004,16 @@ class PertesDuRecitTests(TestCase):
         self.assertEqual(self.lire("Les Français ont perdu 500 tués et blessés. Un officier affirme que les Français "
                                    "ont perdu 1 000 tués et blessés. La perte des Français fut de 80 morts."),
                          [["500 tués et blessés"], []])
+
+
+class ImageLocaleTests(TestCase):
+    def test_copie_locale_si_elle_correspond(self):
+        from .models import chemin_image_commons
+        url = "https://upload.wikimedia.org/wikipedia/commons/thumb/c/cb/Sir_Arthur_Wellesley%2C_1st_Duke.jpg/500px-Sir_Arthur_Wellesley%2C_1st_Duke.jpg"
+        m = Militaire(nom="Wellesley", wikidata_id="Q1", image_url=url)
+        self.assertEqual(m.portrait_url, url)  # pas encore copiée
+        m.image_locale = chemin_image_commons(url)
+        self.assertTrue(m.portrait_url.startswith("/media/commons/"))
+        self.assertTrue(m.portrait_url.endswith("/500px-Sir_Arthur_Wellesley,_1st_Duke.jpg"))
+        m.image_url = url.replace("500px", "330px")  # image changée par un import : l'ancienne copie n'est plus servie
+        self.assertEqual(m.portrait_url, m.image_url)

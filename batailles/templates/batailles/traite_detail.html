@@ -1,7 +1,7 @@
 {% extends "batailles/base.html" %}
 {% block titre %}{{ traite.nom }}{% endblock %}
 {% block contenu %}
-{% if traite.image_url %}<figure class="image-bataille"><img src="{{ traite.image_url }}" alt="{{ traite.nom }}"></figure>{% endif %}
+{% if traite.image %}<figure class="image-bataille"><img src="{{ traite.image }}" alt="{{ traite.nom }}"></figure>{% endif %}
 <h1>{{ traite.nom }}</h1>
 <p class="sous">{{ traite.type_traite|capfirst }}</p>
 <table>

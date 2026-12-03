@@ -2,7 +2,7 @@
 {% load guerres %}
 {% block titre %}{{ bataille.nom }}{% endblock %}
 {% block contenu %}
-{% if bataille.image_url %}<figure class="image-bataille"><img src="{{ bataille.image_url }}" alt="{{ bataille.nom }}"><figcaption>{{ bataille.legende_image }}</figcaption></figure>{% endif %}
+{% if bataille.image %}<figure class="image-bataille"><img src="{{ bataille.image }}" alt="{{ bataille.nom }}"><figcaption>{{ bataille.legende_image }}</figcaption></figure>{% endif %}
 <h1>{{ bataille.nom }}</h1>
 {% if bataille.resume %}<p class="resume-bataille">{{ bataille.resume }} <small><a href="{{ bataille.wikipedia_url }}">Wikipédia</a></small></p>{% endif %}
 <table style="width:auto">

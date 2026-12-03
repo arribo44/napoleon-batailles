@@ -341,29 +341,24 @@ def _pays_bataille(qid):
 
     P17 (pays) mêle souvent États d'alors et d'aujourd'hui : on garde un État non dissous (sans P576).
     Sans P17 utilisable, on passe par le lieu (P276) ou l'entité administrative (P131)."""
-    from . import cache_wikimedia as cache
-    from . import wikimedia as w
-
-    def ent(q):
-        e = cache.lire_un("entites", q) if q else None
-        return e if e and "missing" not in e else None
+    from .cache_wikimedia import faits
 
     def actuel(e):
-        for q in w.qids_de(e, "P17"):
-            p = ent(q)
-            if p and not w.valeurs(p, "P576"):
-                return w.libelle(p)
+        for q in e["P17"]:
+            p = faits(q)
+            if p and not p["dissous"]:
+                return p["libelle"]
         return ""
 
-    e = ent(qid)
+    e = faits(qid)
     if not e:
         return ""
     pays = actuel(e)
     for prop in ("P276", "P131"):
-        for q in w.qids_de(e, prop)[:2]:
+        for q in e[prop][:2]:
             if pays:
                 return pays
-            lieu = ent(q)
+            lieu = faits(q)
             if lieu:
                 pays = actuel(lieu)
     return pays
@@ -382,7 +377,7 @@ def statistiques(request):
     dans le navigateur (statistiques.js), sans rechargement ; ?guerre= donne le filtre initial."""
     from .issues import LIBELLES, classer_issue
     from .models import Effectif
-    batailles = list(Bataille.objects.exclude(date_debut__year__lt=ANNEE_DEBUT_STATS)
+    batailles = list(Bataille.objects.exclude(date_debut__year__lt=ANNEE_DEBUT_STATS).defer("infobox", "resume")
                      .select_related("guerre").prefetch_related("effectifs")
                      .order_by(F("date_debut").asc(nulls_last=True), "nom"))
     lignes = []
@@ -450,7 +445,14 @@ def _stats_deces():
     (pour le filtre « Guerre » : un militaire compte dans une guerre s'il a combattu dans l'une de ses batailles)."""
     T, C = Militaire.TypeDeces, Militaire.Categorie
     militaires = list(Militaire.objects.exclude(categorie=C.SOUVERAIN).exclude(type_deces="")
-                      .prefetch_related("batailles").order_by("date_deces", "nom"))
+                      .only("pk", "nom", "type_deces", "categorie", "cause_deces", "date_deces", "deces_justification")
+                      .order_by("date_deces", "nom"))
+    # Guerres de chaque militaire, sans charger les batailles (infobox, résumé… : lourds)
+    guerres = {}
+    for m, g, d in Participation.objects.filter(militaire__in=militaires).values_list(
+            "militaire_id", "bataille__guerre_id", "bataille__date_debut"):
+        if not (d and d.year < ANNEE_DEBUT_STATS):
+            guerres.setdefault(m, set()).add(g or 0)
     return {
         "nb": Militaire.objects.exclude(categorie=C.SOUVERAIN).count(),
         "nb_analyses": len(militaires),
@@ -460,8 +462,7 @@ def _stats_deces():
         "militaires": [{
             "nom": m.nom, "url": m.get_absolute_url(), "type": m.type_deces, "categorie": m.categorie,
             "cause": m.cause_deces, "annee": m.date_deces.year if m.date_deces else "", "justification": m.deces_justification,
-            "guerres": sorted({b.guerre_id or 0 for b in m.batailles.all()
-                               if not (b.date_debut and b.date_debut.year < ANNEE_DEBUT_STATS)}),
+            "guerres": sorted(guerres.get(m.pk, ())),
         } for m in militaires],
     }
 

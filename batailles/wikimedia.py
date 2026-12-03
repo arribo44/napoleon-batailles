@@ -22,6 +22,9 @@ WIKIPEDIA_API = "https://fr.wikipedia.org/w/api.php"
 WIKIDATA_API = "https://www.wikidata.org/w/api.php"
 WIKIDATA_SPARQL = "https://query.wikidata.org/sparql"
 COMMONS_FILEPATH = "https://commons.wikimedia.org/wiki/Special:FilePath/"
+COMMONS_API = "https://commons.wikimedia.org/w/api.php"
+# Largeurs de vignettes standard de Wikimedia (servies depuis le cache, sans calcul à la demande)
+LARGEURS_STANDARD = (120, 250, 330, 500, 960, 1280)
 
 Q_HUMAIN = "Q5"
 # Nature Wikidata (P31) d'une bataille, d'un siège, d'une bataille navale
@@ -426,6 +429,26 @@ def image_commons(ent, largeur=400):
     for fichier in valeurs(ent, "P18"):
         return COMMONS_FILEPATH + quote(fichier.replace(" ", "_")) + f"?width={largeur}"
     return ""
+
+
+def vignettes(fichiers, largeur):
+    """{nom de fichier Commons: URL directe de sa vignette sur upload.wikimedia.org}, par lots de 50.
+
+    Special:FilePath coûte trois requêtes par image, dont deux hors cache : une page qui affiche des centaines de
+    portraits se fait limiter (HTTP 429). L'URL directe est servie par le cache de Wikimedia.
+    """
+    largeur = next((l for l in LARGEURS_STANDARD if l >= largeur), LARGEURS_STANDARD[-1])
+    res = {}
+    for lot in chunks(sorted(set(fichiers)), 50):
+        r = api_cache(COMMONS_API, {"action": "query", "format": "json", "prop": "imageinfo", "iiprop": "url",
+                                    "iiurlwidth": str(largeur), "titles": "|".join("File:" + f for f in lot)})
+        q = r.get("query", {})
+        renvoi = {n["to"]: n["from"] for n in q.get("normalized", [])}
+        for page in q.get("pages", {}).values():
+            info = (page.get("imageinfo") or [{}])[0]
+            if url := info.get("thumburl") or info.get("url"):
+                res[renvoi.get(page["title"], page["title"])[5:]] = url.split("?utm_")[0]
+    return res
 
 
 def coordonnees(ent):

@@ -122,7 +122,7 @@ def construire_graphe(chemin=CHEMIN_DEFAUT, journal=print):
         personnes[id_] = {
             "id": id_, "nom": p.nom if p else nom, "description": p.description if p else "",
             "naissance": _iso(p.date_naissance) if p else "", "deces": _iso(p.date_deces) if p else "",
-            "militaire": None, "categorie": "", "image": p.image_url if p else "", "sexe": p.sexe if p else "",
+            "militaire": None, "categorie": "", "image": p.image if p else "", "sexe": p.sexe if p else "",
         }
 
     famille = {}   # frozenset(a, b) -> (de, vers, lien, libelle, source, extrait) : un seul lien par paire

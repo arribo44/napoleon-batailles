@@ -56,7 +56,7 @@
 <div class="grille">
 {% for r in famille %}
   <a class="carte-m" href="{{ r.personne.url }}">
-    <div class="img" {% if r.personne.portrait_url %}style="background-image:url('{{ r.personne.portrait_url }}')"{% endif %}>{% if not r.personne.portrait_url %}👤{% endif %}</div>
+    <div class="img">{% if r.personne.portrait_url %}<img src="{{ r.personne.portrait_url }}" alt="" loading="lazy" decoding="async">{% else %}👤{% endif %}</div>
     <div class="info"><b>{{ r.personne.nom }}</b>
       {% if r.personne.date_naissance %}{{ r.personne.date_naissance|date:"Y" }}–{{ r.personne.date_deces|date:"Y" }}<br>{% endif %}
       <span class="badge" title="{{ r.get_type_display }}">{{ r.lien|default:r.get_type_display }}</span></div>

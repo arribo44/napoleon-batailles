@@ -1,6 +1,39 @@
+import hashlib
+import re
+
+from django.conf import settings
 from django.core.validators import FileExtensionValidator
 from django.db import models
 from django.urls import reverse
+
+
+def nom_image_commons(url):
+    """« 500px-Portrait_de_Ney.jpg » : nom du fichier d'une URL d'image Wikimedia (sans paramètres)."""
+    from urllib.parse import unquote
+    return re.sub(r"[^\w.,()'-]", "_", unquote(url.split("?")[0].rstrip("/").rsplit("/", 1)[-1]))[-180:]
+
+
+def chemin_image_commons(url):
+    """commons/3f/500px-Portrait_de_Ney.jpg : copie locale d'une image Wikimedia (sous-dossier : hachage de l'URL)."""
+    return f"commons/{hashlib.md5(url.split('?')[0].encode()).hexdigest()[:2]}/{nom_image_commons(url)}"
+
+
+class ImageCommons(models.Model):
+    """Image Wikimedia Commons (image_url) et sa copie locale dans media/ (commande images_locales)."""
+
+    image_url = models.URLField(max_length=1000, blank=True)
+    image_locale = models.CharField(max_length=300, blank=True,
+                                    help_text="Copie locale de image_url dans media/ (commande images_locales)")
+
+    class Meta:
+        abstract = True
+
+    @property
+    def image(self):
+        """Copie locale si elle correspond à l'image actuelle, sinon l'image Wikimedia."""
+        if self.image_locale and self.image_url and self.image_locale == chemin_image_commons(self.image_url):
+            return "/" + settings.MEDIA_URL.lstrip("/") + self.image_locale
+        return self.image_url
 
 
 def _chemin_portrait(militaire, fichier):
@@ -23,7 +56,7 @@ class Guerre(models.Model):
         return self.nom
 
 
-class Bataille(models.Model):
+class Bataille(ImageCommons):
     nom = models.CharField(max_length=255)
     wikidata_id = models.CharField(max_length=20, unique=True)
     wikipedia_titre = models.CharField(max_length=255, unique=True)
@@ -46,7 +79,6 @@ class Bataille(models.Model):
     issue = models.TextField(blank=True)
     # Premier paragraphe de l'introduction de l'article Wikipédia (courte description)
     resume = models.TextField(blank=True, default="", db_default="")
-    image_url = models.URLField(max_length=1000, blank=True)
     legende_image = models.TextField(blank=True)
     # Contenu de l'infobox par camp : [{"belligerants": ..., "commandants": ..., "forces": ..., "pertes": ...}, ...]
     camps = models.JSONField(default=list, blank=True)
@@ -116,7 +148,7 @@ class Effectif(models.Model):
         return f"{self.bataille} · camp {self.camp} · {self.get_categorie_display()} : {valeur}"
 
 
-class Militaire(models.Model):
+class Militaire(ImageCommons):
     class TypeDeces(models.TextChoices):
         COMBAT = "combat", "Mort au combat ou de ses blessures"
         EXECUTE = "execute", "Exécuté (fusillé, guillotiné…)"
@@ -144,7 +176,6 @@ class Militaire(models.Model):
     grades = models.JSONField(default=list, blank=True)
     est_marechal = models.BooleanField(default=False)
     categorie = models.CharField(max_length=20, choices=Categorie.choices, default=Categorie.AUTRE)
-    image_url = models.URLField(max_length=1000, blank=True)  # Wikimedia Commons (P18)
     # Portrait ajouté à la main (absent de Wikimedia) : prioritaire, jamais écrasé par un import
     portrait = models.FileField(
         "portrait local", upload_to=_chemin_portrait, blank=True,
@@ -188,7 +219,7 @@ class Militaire(models.Model):
     @property
     def portrait_url(self):
         """Portrait local s'il y en a un, sinon l'image Wikimedia Commons."""
-        return self.portrait.url if self.portrait else self.image_url
+        return self.portrait.url if self.portrait else self.image
 
     @staticmethod
     def categorie_depuis(grades, est_souverain=False):
@@ -310,7 +341,7 @@ class Lieu(models.Model):
         return "https://fr.wikipedia.org/wiki/" + self.wikipedia_titre.replace(" ", "_") if self.wikipedia_titre else ""
 
 
-class Personne(models.Model):
+class Personne(ImageCommons):
     """Personne liée à un militaire (famille, personne citée dans son article)."""
 
     nom = models.CharField(max_length=255)
@@ -319,7 +350,6 @@ class Personne(models.Model):
     description = models.CharField(max_length=500, blank=True)
     date_naissance = models.DateField(null=True, blank=True)
     date_deces = models.DateField(null=True, blank=True)
-    image_url = models.URLField(max_length=1000, blank=True)
     # Renseigné quand la personne a aussi une fiche Militaire (même QID)
     militaire = models.OneToOneField(Militaire, null=True, blank=True, on_delete=models.SET_NULL, related_name="personne")
     sexe = models.CharField(max_length=1, blank=True, help_text="M / F (Wikidata P21)")
@@ -334,7 +364,7 @@ class Personne(models.Model):
     @property
     def portrait_url(self):
         """Portrait local de sa fiche Militaire s'il y en a un, sinon l'image Wikimedia Commons."""
-        return self.militaire.portrait_url if self.militaire_id and self.militaire.portrait else self.image_url
+        return self.militaire.portrait_url if self.militaire_id and self.militaire.portrait else self.image
 
     def __str__(self):
         return self.nom
@@ -426,7 +456,7 @@ class LienPersonne(models.Model):
         return f"{self.de_nom} est {self.libelle or self.get_nature_display()} de {self.vers_nom}"
 
 
-class Traite(models.Model):
+class Traite(ImageCommons):
     """Traité, paix, armistice ou convention de la période (Wikidata + article fr.wikipedia)."""
 
     nom = models.CharField(max_length=255)
@@ -438,7 +468,6 @@ class Traite(models.Model):
     lieu = models.CharField(max_length=255, blank=True)
     latitude = models.FloatField(null=True, blank=True)
     longitude = models.FloatField(null=True, blank=True)
-    image_url = models.URLField(max_length=1000, blank=True)
     resume = models.TextField(blank=True, help_text="Résumé introductif de l'article Wikipédia")
     parties = models.JSONField(default=list, blank=True, help_text="[{nom, qid}] : États ou personnes parties / signataires")
     infobox = models.JSONField(default=dict, blank=True, help_text="Lignes de l'infobox de l'article, s'il y en a une")
