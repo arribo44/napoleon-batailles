@@ -1017,3 +1017,48 @@ class ImageLocaleTests(TestCase):
         self.assertTrue(m.portrait_url.endswith("/500px-Sir_Arthur_Wellesley,_1st_Duke.jpg"))
         m.image_url = url.replace("500px", "330px")  # image changée par un import : l'ancienne copie n'est plus servie
         self.assertEqual(m.portrait_url, m.image_url)
+
+
+class DistinctionsTests(TestCase):
+    def test_classer(self):
+        from .distinctions import classer
+        self.assertEqual(classer("Grand-aigle de la Légion d'honneur")[1:4], ("Légion d'honneur", "France", "grand-croix"))
+        self.assertEqual(classer("Légionnaire (Légion d'honneur)")[4], "Légion d'honneur|chevalier")
+        self.assertEqual(classer("chevalier de l'ordre royal et militaire de Saint-Louis")[1], "Ordre de Saint-Louis")
+        self.assertEqual(classer("Grand-croix de l'ordre de Saint-Étienne")[2:4], ("Autriche / Hongrie", "grand-croix"))
+        self.assertEqual(classer("Baron d'Empire le 15 août 1809")[0::4], ("titre", "titre|baron de l'empire"))
+        self.assertEqual(classer("Chevalier de l'Empire")[0], "titre")  # titre, pas l'ordre de chevalerie
+        self.assertEqual(classer("Pair de France : pair à vie")[4], "dignite|pair de france")
+        self.assertEqual(classer("maréchal d'Empire")[4], "dignite|marechal d'empire")
+        for rien in ("(voir section « Titres et distinctions»)", "Chevalier de l'ordre", "Croix)", "chevalier ou chevalière"):
+            self.assertIsNone(classer(rien), rien)
+
+    def test_fusion_des_sources(self):
+        from .distinctions import distinctions_militaire
+        d = datetime.date
+        html = ('<table class="infobox_v2"><tr><th>Distinctions</th><td>Commandeur de la Légion d\'honneur<br/>'
+                'Baron de l\'Empire<br/>Duc</td></tr><tr><th>Hommages</th><td>Ordre de Sainte-Anne</td></tr></table>')
+        res = distinctions_militaire({}, html, [("distinction", "Commandeur de la Légion d'honneur", d(1811, 9, 2), 11),
+                                                ("titre", "Baron de l'Empire le 15 août 1809", d(1809, 8, 15), 11),
+                                                ("distinction", "Légion d'honneur", d(1804, 6, 14), 11)], {})
+        lh = res["Légion d'honneur|commandeur"]
+        self.assertEqual((lh["date"], sorted(lh["sources"])), (d(1804, 6, 14), ["article", "infobox"]))  # sans rang : fusionné
+        self.assertEqual(res["titre|baron de l'empire"]["date"], d(1809, 8, 15))
+        self.assertIn("Ordre de Sainte-Anne|", res)  # ordre rangé dans « Hommages »
+        self.assertEqual(len(res), 4)
+
+    def test_hommages_et_arc(self):
+        from .distinctions import hommages_militaire, inscriptions_arc
+        h = hommages_militaire('<table class="infobox_v2"><tr><th>Hommages</th><td>Nom gravé sur l\'arc de triomphe de '
+                               'l\'Étoile (<abbr>13<sup>e</sup></abbr> colonne, <i>DAVOUST</i>).<br/>Boulevard Ney<br/>'
+                               'Ordre de Saint-Georges</td></tr></table>')
+        self.assertEqual([(x["type"], x["colonne"], x["nom_grave"]) for x in h], [("arc", 13, "DAVOUST"), ("voie", None, "")])
+        arc = inscriptions_arc('<h2>Pilier est</h2><table><tr><th></th><th>Colonne 13</th><th>Colonne 14</th></tr>'
+                               '<tr><td></td><td><a href="/wiki/Michel_Ney">NEY</a></td><td>•</td></tr>'
+                               '<tr><td></td><td><a href="/wiki/Louis_Nicolas_Davout">DAVOUST</a></td>'
+                               '<td><a href="/wiki/X"><span style="text-decoration: underline;">LASALLE</span></a></td></tr>'
+                               '</table><table><tr><td>ARMEES DU DANUBE</td></tr></table><h2>Liste</h2>')
+        self.assertEqual([(a["colonne"], a["ligne"], a["nom_grave"], a["souligne"], a["wikipedia_titre"]) for a in arc],
+                         [(13, 1, "NEY", False, "Michel Ney"), (13, 2, "DAVOUST", False, "Louis Nicolas Davout"),
+                          (14, 2, "LASALLE", True, "X")])
+        self.assertEqual(arc[0]["armees"], "ARMEES DU DANUBE")

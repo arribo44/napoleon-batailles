@@ -66,6 +66,7 @@ ETAPES = {
     "relier-anciennes": "relier les militaires aux batailles d'avant 1792 (articles des batailles et des vétérans)",
     "origines": "départements des lieux de naissance (cache Wikimedia, pour les statistiques des militaires)",
     "liens-personnes": "liens Wikidata entre personnes de la base (traitement global, une fois)",
+    "distinctions": "distinctions, hommages et noms gravés sur l'arc de triomphe des militaires (traitement global)",
     "vignettes": "images Wikimedia : URL directes des vignettes à la place de Special:FilePath (traitement global)",
     "images": "copie locale des images Wikimedia dans media/commons (traitement global, ne télécharge que les nouvelles)",
     "graphe-final": "reconstruire le graphe Réseau avec tout ce qui précède",
@@ -349,6 +350,10 @@ class Command(BaseCommand):
     def etape_origines(self):
         self.journal.oublier("origines", "global")  # toujours refait : de nouveaux lieux ont pu arriver
         self.lancer_tous("origines", [("global", ["precharger_origines"])])
+
+    def etape_distinctions(self):
+        self.journal.oublier("distinctions", "global")  # toujours refait : nouveaux militaires, chronologies
+        self.lancer_tous("distinctions", [("global", ["distinctions"])])
 
     def etape_vignettes(self):
         self.journal.oublier("vignettes", "global")  # toujours refait : les imports écrivent des Special:FilePath

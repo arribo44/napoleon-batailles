@@ -494,3 +494,94 @@ class Traite(ImageCommons):
     @property
     def a_coordonnees(self):
         return self.latitude is not None and self.longitude is not None
+
+
+class Distinction(models.Model):
+    """Décoration, titre de noblesse ou dignité d'un militaire (Wikidata P166 / P97, infobox, chronologie).
+
+    Une ligne par distinction : les mentions des différentes sources sont fusionnées (clé militaire + cle).
+    """
+
+    class Nature(models.TextChoices):
+        DECORATION = "decoration", "Décoration (ordre, médaille)"
+        TITRE = "titre", "Titre de noblesse"
+        DIGNITE = "dignite", "Dignité"
+
+    militaire = models.ForeignKey(Militaire, on_delete=models.CASCADE, related_name="distinctions")
+    nature = models.CharField(max_length=12, choices=Nature.choices)
+    ordre = models.CharField(max_length=200, blank=True, help_text="Ordre ou décoration (« Légion d'honneur »)")
+    pays = models.CharField(max_length=60, blank=True, help_text="Pays qui décerne l'ordre (« France »)")
+    rang = models.CharField(max_length=20, blank=True, help_text="chevalier, officier, commandeur, grand officier, grand-croix")
+    libelle = models.CharField(max_length=300, help_text="Libellé lu dans la source la plus précise")
+    cle = models.CharField(max_length=300, help_text="Clé de fusion des sources (ordre|rang, ou titre)")
+    date = models.DateField(null=True, blank=True)
+    precision = models.PositiveSmallIntegerField(default=11, help_text="9 année, 10 mois, 11 jour (Wikidata)")
+    wikidata_id = models.CharField(max_length=20, blank=True, help_text="Élément Wikidata de la distinction")
+    sources = models.JSONField(default=list, blank=True, help_text="wikidata, infobox, article")
+
+    class Meta:
+        ordering = ["militaire", "date", "nature", "ordre"]
+        constraints = [models.UniqueConstraint(fields=["militaire", "cle"], name="distinction_unique")]
+
+    def __str__(self):
+        return f"{self.militaire} · {self.libelle}"
+
+
+class Hommage(models.Model):
+    """Ligne « Hommages » de l'infobox d'un militaire (arc de triomphe, voie, monument, navire…)."""
+
+    class Type(models.TextChoices):
+        ARC = "arc", "Nom gravé sur l'arc de triomphe de l'Étoile"
+        VOIE = "voie", "Voie (rue, boulevard, place…)"
+        MONUMENT = "monument", "Monument, statue, plaque"
+        NAVIRE = "navire", "Navire"
+        LIEU = "lieu", "Bâtiment, caserne, établissement, promotion"
+        AUTRE = "autre", "Autre"
+
+    militaire = models.ForeignKey(Militaire, on_delete=models.CASCADE, related_name="hommages")
+    type = models.CharField(max_length=10, choices=Type.choices)
+    texte = models.CharField(max_length=500)
+    liens = models.JSONField(default=list, blank=True, help_text="Titres des articles liés")
+    # Arc de triomphe, d'après l'infobox (l'emplacement exact : InscriptionArc)
+    colonne = models.PositiveSmallIntegerField(null=True, blank=True)
+    pilier = models.CharField(max_length=10, blank=True)
+    nom_grave = models.CharField(max_length=100, blank=True)
+
+    class Meta:
+        ordering = ["militaire", "type", "texte"]
+
+    def __str__(self):
+        return f"{self.militaire} · {self.texte}"
+
+
+class InscriptionArc(models.Model):
+    """Nom gravé sur l'arc de triomphe de l'Étoile (article « Noms gravés sur l'arc de triomphe de l'Étoile »).
+
+    Pilier (nord, est, sud, ouest), colonne (numérotée de 1 à 40 sur l'ensemble de l'arc), ligne (1 : en haut),
+    nom souligné (mort au combat). Une ligne par emplacement, reliée au militaire de la base par le QID.
+    """
+
+    class Pilier(models.TextChoices):
+        NORD = "nord", "Pilier nord"
+        EST = "est", "Pilier est"
+        SUD = "sud", "Pilier sud"
+        OUEST = "ouest", "Pilier ouest"
+
+    pilier = models.CharField(max_length=6, choices=Pilier.choices)
+    colonne = models.PositiveSmallIntegerField()
+    ligne = models.PositiveSmallIntegerField()
+    nom_grave = models.CharField(max_length=100)
+    souligne = models.BooleanField(default=False, help_text="Nom souligné sur l'arc : mort au combat")
+    armees = models.CharField(max_length=500, blank=True, help_text="Armées gravées au-dessus du pilier")
+    wikipedia_titre = models.CharField(max_length=255, blank=True)
+    wikidata_id = models.CharField(max_length=20, blank=True)
+    militaire = models.ForeignKey(Militaire, null=True, blank=True, on_delete=models.SET_NULL, related_name="inscriptions_arc")
+
+    class Meta:
+        ordering = ["colonne", "ligne"]
+        constraints = [models.UniqueConstraint(fields=["pilier", "colonne", "ligne"], name="inscription_arc_unique")]
+        verbose_name = "inscription de l'arc de triomphe"
+        verbose_name_plural = "inscriptions de l'arc de triomphe"
+
+    def __str__(self):
+        return f"{self.nom_grave} ({self.get_pilier_display()}, colonne {self.colonne}, ligne {self.ligne})"

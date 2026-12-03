@@ -50,6 +50,13 @@ Issues des batailles année par année, forces engagées et pertes, France contr
 
 Le second onglet porte sur les hommes : vitesse d'avancement (officiers d'Ancien Régime contre officiers de la Révolution, maréchaux contre les autres), âge des généraux au combat, les plus capés, vétérans d'avant 1792, bilan des commandants et adversaires les plus fréquents, départements et pays de naissance, généraux tués guerre par guerre, années de décès, dynasties militaires, titres de noblesse et Légion d'honneur.
 
+![Arc de triomphe : les quatre piliers](docs/captures/statistiques-distinctions.png)
+
+Le troisième onglet, **Distinctions et hommages**, rassemble les décorations (ordres français et étrangers, rang atteint, année
+de nomination), les titres de noblesse et les dignités lus dans Wikidata, l'infobox et le texte des articles, ainsi que les
+660 noms gravés sur l'arc de triomphe de l'Étoile, pilier par pilier et colonne par colonne (noms soulignés : morts au
+combat). Chaque fiche militaire montre ses distinctions et l'emplacement exact de son nom sur l'arc.
+
 ## Comment la base est construite
 
 Tout est construit automatiquement : aucune donnée n'est saisie à la main. Chaque page ci-dessus est produite à partir d'une base SQLite remplie par les commandes suivantes, qui lisent Wikipédia et Wikidata.
@@ -68,7 +75,8 @@ Tout est construit automatiquement : aucune donnée n'est saisie à la main. Cha
 | 10 | `verifier_couverture` | Contrôle : les batailles des listes de la Wikipédia anglaise (guerres de la Révolution et de l'Empire, Vendée, Haïti…) absentes de la base, avec ou sans article français ; détail dans `batch/listes/couverture-en.tsv`. Appels à travers le cache Wikimedia. |
 | 11 | `pertes_du_recit` | Morts et blessés lus dans le récit de l'article quand l'infobox n'en donne pas pour un camp, avec des formules sûres seulement (« 1 200 tués et blessés », « les Autrichiens perdent 700 hommes ») ; marqués à vérifier, la page de la bataille montre la phrase source. L'import le fait déjà pour les nouvelles batailles. |
 | 12 | `images_locales` | Copie locale des images Wikimedia (militaires, personnes, batailles, traités) dans `media/commons/`, que le site affiche à la place de Wikimedia ; ne télécharge que les images nouvelles ou changées. Passe d'abord par `vignettes_commons` (URL directes des vignettes au lieu de `Special:FilePath`). Les images de Commons demandent de citer leur auteur : `media/` n'est pas versionné. |
-| 13 | `graphe_liens --construire` | Le graphe Réseau (Kùzu), copie de la base pour parcourir les liens entre personnes. |
+| 13 | `distinctions` | Distinctions (Wikidata P166 et P97, ligne « Distinctions » de l'infobox, chronologie), hommages (ligne « Hommages ») et noms gravés sur l'arc de triomphe de l'Étoile (pilier, colonne, ligne, souligné), stockés en base ; tout à travers le cache Wikimedia, en une vingtaine de secondes. |
+| 14 | `graphe_liens --construire` | Le graphe Réseau (Kùzu), copie de la base pour parcourir les liens entre personnes. |
 
 La commande **`batch`** enchaîne toutes ces étapes en traitements unitaires (une bataille, un militaire ou une guerre à la fois). Chaque traitement est journalisé avec son code retour dans `batch/journal.log`, et un arrêt reprend là où il s'était interrompu :
 

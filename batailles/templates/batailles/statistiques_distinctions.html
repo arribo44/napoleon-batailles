@@ -1,0 +1,110 @@
+{% extends "batailles/base.html" %}
+{% load static versions %}
+{% block titre %}Statistiques des distinctions et hommages{% endblock %}
+{% block contenu %}
+<div class="viz-root">
+<h1>Distinctions et hommages</h1>
+<p class="onglets"><a href="{% url 'statistiques' %}">Batailles</a> · <a href="{% url 'statistiques_militaires' %}">Militaires</a> · <b>Distinctions et hommages</b></p>
+<p class="sous">Décorations, titres de noblesse et dignités lus dans Wikidata, dans l'infobox et dans le texte des articles
+des militaires ; noms gravés sur l'arc de triomphe de l'Étoile d'après l'article qui les recense. Une distinction
+n'est datée que si une source donne sa date : les courbes par année n'en montrent qu'une partie.
+Les souverains, décorés de par leur rang, ne sont pas comptés. Avec un filtre, un militaire compte dans une guerre s'il a
+combattu dans l'une de ses batailles.</p>
+
+<form class="filtres" method="get" id="filtre-stats">
+  <select name="guerre" aria-label="Guerre">
+    <option value="">Toutes les guerres</option>
+    {% for g in guerres %}<option value="{{ g.pk }}" {% if g.pk|stringformat:"s" == guerre %}selected{% endif %}>{{ g.nom }} ({{ g.nb }})</option>{% endfor %}
+  </select>
+  <noscript><button type="submit">Filtrer</button></noscript>
+</form>
+
+<div class="tuiles" id="tuiles"></div>
+
+<h2 class="partie">Décorations</h2>
+
+<div class="graphique">
+  <h2>Décorations décernées, année par année</h2>
+  <p class="sous">Nominations et promotions datées, par ordre (les quatre plus fréquents pour ce filtre, puis les autres).</p>
+  <div class="barre-outils">
+    <label>Voir <select id="annees-nature">
+      <option value="d">les décorations</option><option value="t">les titres de noblesse</option>
+    </select></label>
+  </div>
+  <div class="legende-graph" id="legende-annees"></div>
+  <div class="barres" id="annees"></div>
+</div>
+
+<div class="graphique">
+  <h2>Ordres</h2>
+  <p class="sous">Militaires décorés de chaque ordre, selon le plus haut rang atteint (du plus bas, en clair, au plus haut, en foncé).
+  Survolez pour les noms ; les plus fréquents d'abord.</p>
+  <div class="barre-outils">
+    <label>Ordres <select id="ordres-pays">
+      <option value="">tous</option><option value="France">français</option><option value="etranger">étrangers</option>
+    </select></label>
+  </div>
+  <div class="legende-graph" id="legende-ordres"></div>
+  <div class="barres" id="ordres"></div>
+</div>
+
+<div class="graphique">
+  <h2>Pays des ordres étrangers</h2>
+  <p class="sous">Militaires décorés par chaque pays (hors France).</p>
+  <div class="barres" id="pays"></div>
+</div>
+
+<div class="graphique">
+  <h2>Les plus décorés</h2>
+  <p class="sous">Militaires ayant reçu le plus d'ordres différents (un ordre compte une fois, quel que soit le rang).</p>
+  <div class="barres" id="plus-decores"></div>
+</div>
+
+<h2 class="partie">Titres et dignités</h2>
+
+<div class="graphique">
+  <h2>Titres de noblesse</h2>
+  <p class="sous">Militaires titrés, par titre : titres d'Empire (« baron de l'Empire ») et autres titres (Ancien Régime, Restauration, étrangers).</p>
+  <div class="legende-graph" id="legende-titres"></div>
+  <div class="barres" id="titres"></div>
+</div>
+
+<div class="graphique">
+  <h2>Dignités</h2>
+  <p class="sous">Maréchaux, pairs de France, ministres…</p>
+  <div class="barres" id="dignites"></div>
+</div>
+
+<h2 class="partie">Arc de triomphe de l'Étoile</h2>
+
+<div class="graphique">
+  <h2>Les quatre piliers</h2>
+  <p class="sous">Les 660 noms gravés, colonne par colonne, de haut en bas. <span class="cle-arc base"></span> militaire de la base
+  (concerné par le filtre), <span class="cle-arc autre"></span> autre nom ; les noms <u>soulignés</u> sur l'arc sont ceux des
+  militaires morts au combat. Survolez un nom ; cliquez pour ouvrir sa fiche.</p>
+  <div class="arc-piliers" id="arc"></div>
+</div>
+
+<div class="graphique">
+  <h2>Noms gravés par pilier</h2>
+  <p class="sous">Militaires de la base gravés sur chaque pilier, morts au combat ou non.</p>
+  <div class="legende-graph" id="legende-piliers"></div>
+  <div class="barres" id="piliers"></div>
+</div>
+
+<h2 class="partie">Hommages</h2>
+
+<div class="graphique">
+  <h2>Autres hommages</h2>
+  <p class="sous">Ligne « Hommages » de l'infobox, hors arc de triomphe : voies, monuments, navires…</p>
+  <div class="barres" id="hommages"></div>
+</div>
+</div>
+<div id="infobulle" class="infobulle" role="tooltip" hidden></div>
+{% endblock %}
+
+{% block scripts %}
+{{ donnees_distinctions|json_script:"donnees-distinctions" }}
+<script src="{% static_v 'batailles/stats_outils.js' %}"></script>
+<script src="{% static_v 'batailles/statistiques_distinctions.js' %}"></script>
+{% endblock %}

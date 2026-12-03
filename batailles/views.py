@@ -5,7 +5,7 @@ from django.db.models import Count, F, Min, Q
 from django.shortcuts import get_object_or_404, render
 
 from .couleurs import couleur_guerre
-from .models import Bataille, Guerre, LienPersonne, Militaire, Participation, Personne, Relation, Traite
+from .models import Bataille, Guerre, LienPersonne, LieuMilitaire, Militaire, Participation, Personne, Relation, Traite
 
 
 # L'accueil et les statistiques portent sur les guerres de la Révolution et de l'Empire : les batailles d'avant 1792
@@ -176,7 +176,19 @@ def militaire_detail(request, pk):
         for e in evenements
     ]
     entourage = _entourage(militaire, evenements)
+    distinctions = list(militaire.distinctions.all())
+    rang_ordre = {r: i for i, r in enumerate(["grand-croix", "grand officier", "commandeur", "officier", "chevalier", ""])}
+    lieu_deces = (LieuMilitaire.objects.filter(militaire=militaire, type=LieuMilitaire.Type.DECES)
+                  .select_related("lieu").first())
     return render(request, "batailles/militaire_detail.html", {
+        "lieu_deces": lieu_deces.lieu if lieu_deces else None,
+        "decorations": sorted((d for d in distinctions if d.nature == "decoration"),
+                              key=lambda d: (d.pays != "France", d.ordre, rang_ordre.get(d.rang, 9))),
+        "titres": sorted((d for d in distinctions if d.nature != "decoration"),
+                         key=lambda d: (d.date is None, d.date or datetime.min.date(), d.libelle)),
+        "hommages": [h for h in militaire.hommages.all() if h.type != "arc"],
+        "hommage_arc": next((h for h in militaire.hommages.all() if h.type == "arc"), None),
+        "inscriptions_arc": list(militaire.inscriptions_arc.all()),
         "militaire": militaire,
         "participations": parts,
         "points": points,
@@ -434,6 +446,19 @@ def statistiques_militaires(request):
         "guerre": guerre,
         "nb_militaires": len(d["militaires"]),
         "donnees_militaires": {**d, "guerres": [{"id": g.pk, "nom": g.nom, **couleur_guerre(g)} for g in guerres]},
+    })
+
+
+def statistiques_distinctions(request):
+    """Décorations, titres, dignités, hommages et noms gravés sur l'arc de triomphe, filtrables par guerre
+    (dans le navigateur, statistiques_distinctions.js)."""
+    from .stats_distinctions import donnees
+    guerres = list(_guerres_filtre(depuis=ANNEE_DEBUT_STATS))
+    guerre = request.GET.get("guerre", "")
+    if not (guerre.isdigit() and any(g.pk == int(guerre) for g in guerres)):
+        guerre = ""
+    return render(request, "batailles/statistiques_distinctions.html", {
+        "guerres": guerres, "guerre": guerre, "donnees_distinctions": donnees(),
     })
 
 

@@ -10,8 +10,9 @@
     <span class="badge {{ militaire.categorie }}">{{ militaire.get_categorie_display }}</span>
     <table style="margin-top:1rem">
       <tr><th>Naissance</th><td>{{ militaire.date_naissance|date:"j F Y"|default:"—" }}{% if militaire.lieu_naissance %} à {{ militaire.lieu_naissance }}{% endif %}</td></tr>
-      <tr><th>Décès</th><td>{{ militaire.date_deces|date:"j F Y"|default:"—" }}
-        {% if militaire.type_deces %}<span class="badge deces {{ militaire.type_deces }}">{{ militaire.get_type_deces_display }}</span>
+      <tr><th>Décès</th><td>{{ militaire.date_deces|date:"j F Y"|default:"—" }}{% if lieu_deces %} à {% if lieu_deces.wikipedia_titre %}<a href="{{ lieu_deces.wikipedia_url }}">{{ lieu_deces.nom }}</a>{% else %}{{ lieu_deces.nom }}{% endif %}{% endif %}
+        {% if militaire.type_deces == "inconnu" %}<small class="sous" title="Ni l'article ni Wikidata ne disent de quoi il est mort">— cause du décès non précisée</small>
+        {% elif militaire.type_deces %}<span class="badge deces {{ militaire.type_deces }}" title="Cause du décès">{{ militaire.get_type_deces_display }}</span>
           {% if militaire.cause_deces %}<small>{{ militaire.cause_deces }}</small>{% endif %}
           {% if militaire.deces_justification %}<details class="justif"><summary>Source</summary>{{ militaire.deces_justification }}{% if militaire.deces_manuel %} <i>(corrigé à la main)</i>{% endif %}</details>{% endif %}
         {% endif %}</td></tr>
@@ -22,6 +23,47 @@
     </table>
   </div>
 </div>
+
+{% if decorations or titres or hommages or hommage_arc or inscriptions_arc %}
+<h2>Distinctions et hommages</h2>
+<div class="distinctions">
+  {% if decorations %}
+  <div>
+    <h3>Décorations ({{ decorations|length }})</h3>
+    <ul class="liste-d">{% for d in decorations %}
+      <li><b>{{ d.ordre }}</b>{% if d.rang %} — {{ d.rang }}{% endif %}{% if d.pays and d.pays != "France" %} <small class="sous">({{ d.pays }})</small>{% endif %}
+        {% if d.date %}<span class="date-d">{% if d.precision == 9 %}{{ d.date|date:"Y" }}{% elif d.precision == 10 %}{{ d.date|date:"F Y" }}{% else %}{{ d.date|date:"j F Y" }}{% endif %}</span>{% endif %}
+        <small class="sous" title="{{ d.libelle }}">{{ d.sources|join:", " }}</small></li>
+    {% endfor %}</ul>
+  </div>
+  {% endif %}
+  {% if titres %}
+  <div>
+    <h3>Titres et dignités ({{ titres|length }})</h3>
+    <ul class="liste-d">{% for d in titres %}
+      <li><b>{{ d.libelle }}</b> <small class="sous">{{ d.get_nature_display|lower }}</small>
+        {% if d.date %}<span class="date-d">{% if d.precision == 9 %}{{ d.date|date:"Y" }}{% elif d.precision == 10 %}{{ d.date|date:"F Y" }}{% else %}{{ d.date|date:"j F Y" }}{% endif %}</span>{% endif %}
+        <small class="sous">{{ d.sources|join:", " }}</small></li>
+    {% endfor %}</ul>
+  </div>
+  {% endif %}
+  {% if inscriptions_arc or hommage_arc or hommages %}
+  <div>
+    <h3>Hommages</h3>
+    {% for i in inscriptions_arc %}
+    <p class="arc"><b>Nom gravé sur l'arc de triomphe de l'Étoile</b><br>
+      « <span class="nom-grave{% if i.souligne %} souligne{% endif %}">{{ i.nom_grave }}</span> » —
+      {{ i.get_pilier_display|lower }}, colonne {{ i.colonne }}, ligne {{ i.ligne }} (en partant du haut)
+      {% if i.souligne %}<br><small>Nom souligné : mort au combat.</small>{% endif %}
+      <br><small class="sous">Armées du pilier : {{ i.armees|lower|capfirst }}</small></p>
+    {% empty %}{% if hommage_arc %}<p class="arc"><b>{{ hommage_arc.texte }}</b> <small class="sous">(infobox)</small></p>{% endif %}
+    {% endfor %}
+    {% if hommages %}<ul class="liste-d">{% for h in hommages %}<li>{{ h.texte }} <small class="sous">{{ h.get_type_display|lower }}</small></li>{% endfor %}</ul>{% endif %}
+  </div>
+  {% endif %}
+</div>
+<p class="sous"><small>Sources : Wikidata, infobox et texte de l'article Wikipédia ; emplacement sur l'arc d'après l'article « Noms gravés sur l'arc de triomphe de l'Étoile ».</small></p>
+{% endif %}
 
 <h2>Batailles ({{ participations|length }})</h2>
 <div id="carte" class="carte" data-points="points" data-itineraire="1"></div>

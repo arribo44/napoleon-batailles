@@ -245,3 +245,29 @@ h2.partie { margin-top: 2.2rem; }
   font-size: 1.25rem; line-height: 1; padding: 2px 6px; color: var(--gris); cursor: pointer; border-radius: 3px; }
 .effacer-saisie:hover, .effacer-saisie:focus-visible { color: var(--texte, #222); background: #0001; }
 .effacer-saisie[hidden] { display: none; }
+
+/* Distinctions et hommages (fiche militaire) */
+.distinctions { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 1rem 2rem; }
+.distinctions h3 { margin: .2rem 0 .4rem; }
+.liste-d { list-style: none; padding: 0; margin: 0; }
+.liste-d li { padding: 3px 0; border-bottom: 1px dotted #ddd5bf; }
+.date-d { color: #555; font-size: .9em; margin-left: .3rem; }
+.date-d::before { content: "· "; }
+.arc { background: #f4efe2; border-left: 3px solid var(--or); padding: .5rem .7rem; margin: 0 0 .6rem; }
+.nom-grave { font-family: Georgia, serif; letter-spacing: .08em; text-transform: uppercase; }
+.nom-grave.souligne { text-decoration: underline; }
+
+/* Arc de triomphe (statistiques des distinctions) : les quatre piliers, colonne par colonne */
+.arc-piliers { display: grid; grid-template-columns: repeat(auto-fit, minmax(520px, 1fr)); gap: 1rem 1.5rem; }
+.arc-pilier h3 { margin: .4rem 0 0; }
+.arc-pilier .sous { font-size: .75rem; margin: .1rem 0 .4rem; }
+.arc-grille { display: grid; grid-template-columns: repeat(10, 1fr); gap: 2px; background: #efe9da; padding: 4px; border-radius: 4px; }
+.arc-colonne { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.arc-num { font: 600 10px sans-serif; color: var(--gris); text-align: center; padding-bottom: 2px; }
+.arc-nom { font: 9px/1.35 Georgia, serif; letter-spacing: .02em; color: #7a7466; text-decoration: none; background: #fbf8f0;
+  padding: 0 2px; border-radius: 2px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; text-align: center; }
+.arc-nom.base { background: var(--serie-france); color: #fff; }
+.arc-nom.souligne { text-decoration: underline; text-underline-offset: 2px; }
+.arc-nom:hover, .arc-nom:focus-visible { outline: 2px solid var(--or); }
+.cle-arc { display: inline-block; width: 12px; height: 12px; border-radius: 2px; vertical-align: -1px; }
+.cle-arc.base { background: var(--serie-france); } .cle-arc.autre { background: #fbf8f0; border: 1px solid #ccc; }
