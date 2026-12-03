@@ -48,6 +48,18 @@ def _a_pu_combattre(e, d, age_min=14):
     return not (mort and mort < d)
 
 
+RE_PLURIEL = re.compile(r"^(Batailles|Combats|Sièges|Prises|Affaires|Journées)\b")
+
+
+def _infobox_vide(titre, qid):
+    """Infobox de repli pour un article qui n'en a pas : seulement si Wikidata dit qu'il s'agit d'une bataille
+    (pas d'une « journée » révolutionnaire) et que l'article n'en regroupe pas plusieurs (« Sièges de Huningue… »).
+    Camps, commandants et issue restent vides ; relier_batailles reliera les militaires cités dans l'article."""
+    if RE_PLURIEL.match(titre) or not (w.Q_BATAILLES & set(w.qids_de(w.entites({qid})[qid], "P31"))):
+        raise ValueError("Infobox introuvable")
+    return {"general": {}, "camps": [], "image": "", "legende": "", "guerre_liens": []}
+
+
 def importer_bataille(titre, avec_wikidata=True, journal=print, guerre_qid=None, ajouter=True):
     """Importe une bataille. `guerre_qid` (QID Wikidata) impose la guerre de rattachement
     au lieu de celle de l'infobox (souvent « Guerres de la Révolution française » ou une campagne).
@@ -68,8 +80,12 @@ def importer_bataille(titre, avec_wikidata=True, journal=print, guerre_qid=None,
         titre, qid, html = w.page_rendue(choix)
     if not qid:
         raise ValueError(f"{titre} : pas d'élément Wikidata associé")
-    ib = w.parser_infobox(html)
-    journal(f"[{titre}] infobox lue ({len(ib['camps'])} camps) – {qid}")
+    try:
+        ib = w.parser_infobox(html)
+        journal(f"[{titre}] infobox lue ({len(ib['camps'])} camps) – {qid}")
+    except ValueError:
+        ib = _infobox_vide(titre, qid)
+        journal(f"[{titre}] pas d'infobox : import d'après Wikidata seul (date, lieu, coordonnées) – {qid}")
 
     # --- Résolution des liens de l'infobox en QIDs
     liens = set(ib["guerre_liens"])
@@ -115,6 +131,9 @@ def importer_bataille(titre, avec_wikidata=True, journal=print, guerre_qid=None,
     date_debut = date_debut or w.date_de(eb, "P585") or w.date_de(eb, "P580")
     date_fin = date_fin or w.date_de(eb, "P582") or date_debut
     lat, lon = w.coordonnees(eb)
+    lieu = ib["general"].get("Lieu", {}).get("texte", "")
+    if not lieu and (q_lieu := (w.qids_de(eb, "P276") or [None])[0]):
+        lieu = w.libelle(w.entites({q_lieu}, props="labels").get(q_lieu, {})) or ""
     # Participants Wikidata hors de leur vie (P607 erroné : un corsaire du XVIe siècle au siège de Calvi
     # de 1794) : écartés. Les commandants de l'infobox sont gardés tels quels.
     if date_debut:
@@ -142,7 +161,7 @@ def importer_bataille(titre, avec_wikidata=True, journal=print, guerre_qid=None,
                 "guerre": guerre,
                 "date_debut": date_debut,
                 "date_fin": date_fin,
-                "lieu": ib["general"].get("Lieu", {}).get("texte", ""),
+                "lieu": lieu,
                 "latitude": lat,
                 "longitude": lon,
                 "issue": ib["general"].get("Issue", {}).get("texte", ""),

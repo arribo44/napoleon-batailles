@@ -24,6 +24,8 @@ from .models import Bataille, Guerre, Traite
 RE_NATURE = re.compile(r"traité|armistice|\bpaix\b|convention|capitulation|accord|préliminaires", re.I)
 RE_TITRE = re.compile(r"^(Traité|Paix|Armistice|Convention|Capitulation|Préliminaires|Accord)\b")
 RE_PAS_UN_TRAITE = re.compile(r"concordat|constitution|loi\b|code\b", re.I)
+# Natures d'éléments au titre trompeur : « Convention nationale », « Convention thermidorienne »
+RE_NATURE_EXCLUE = re.compile(r"parlement|législature|régime politique|période historique|assemblée", re.I)
 MARGE_AVANT = datetime.timedelta(days=90)   # alliances qui forment la coalition
 MARGE_APRES = datetime.timedelta(days=366)  # la paix suit souvent la fin des combats
 # « Traité de Paris du 9 octobre 1801 » -> « Paris »
@@ -142,7 +144,7 @@ def importer_traites_guerre(guerre, journal=print):
         if not any(RE_NATURE.search(n) for n in natures) and not RE_TITRE.match(w.titre_frwiki(e) or nom):
             ecartes.append(nom)  # bataille, campagne… (P361 de la guerre)
             continue
-        if RE_PAS_UN_TRAITE.search(nom) or any(RE_PAS_UN_TRAITE.search(n) for n in natures):
+        if RE_PAS_UN_TRAITE.search(nom) or any(RE_PAS_UN_TRAITE.search(n) or RE_NATURE_EXCLUE.search(n) for n in natures):
             journal(f"  écarté : {nom}")
             continue
         d, prec = _date(e)

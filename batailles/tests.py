@@ -476,6 +476,25 @@ class HomonymieTests(TestCase):
         self.assertTrue(w.est_homonymie("", {"disambiguation": ""}))
 
 
+class InfoboxVideTests(TestCase):
+    """Article sans infobox : repli sur Wikidata pour une vraie bataille seulement."""
+
+    def test_repli(self):
+        from unittest import mock
+
+        from .importation import _infobox_vide
+
+        def entite(*p31):
+            return lambda qids: {"Q1": {"claims": {"P31": [{"mainsnak": {"snaktype": "value", "datavalue": {"value": {"id": q}}}} for q in p31]}}}
+
+        with mock.patch.object(w, "entites", entite("Q178561")):
+            self.assertEqual(_infobox_vide("Bataille de la Göhrde", "Q1")["camps"], [])
+            with self.assertRaises(ValueError):  # article de synthèse sur plusieurs sièges
+                _infobox_vide("Sièges de Huningue", "Q1")
+        with mock.patch.object(w, "entites", entite("Q1190554")), self.assertRaises(ValueError):
+            _infobox_vide("Journée des bricoles", "Q1")  # pas une bataille pour Wikidata
+
+
 class LiaisonTests(TestCase):
     HTML = """<div class="mw-parser-output"><table class="infobox_v2"><tr><td><a href="/wiki/Napol%C3%A9on_Ier">Napoléon</a></td></tr></table>
     <div class="mw-heading"><h2>Contexte</h2></div><p>Le plan de <a href="/wiki/Karl_Mack">Mack</a> échoue.</p>
@@ -690,14 +709,20 @@ class StatistiquesTests(AccueilTests):
         self.assertEqual(self.client.get(reverse("statistiques"), {"guerre": "999"}).context["guerre"], "")
 
     def test_batailles_avant_1792_hors_statistiques(self):
-        """Les batailles d'avant 1792 (carrière des vétérans) sont sur la page Batailles, pas dans les statistiques."""
+        """Les batailles d'avant 1792 (carrière des vétérans) ne sont ni dans les statistiques ni, sauf demande,
+        sur la page Batailles."""
         import datetime
         from django.urls import reverse
         from .models import Bataille, Guerre
         sept_ans = Guerre.objects.create(nom="Guerre de Sept Ans", wikidata_id="Q33143")
         Bataille.objects.create(nom="Rossbach", wikidata_id="QRossbach", wikipedia_titre="Rossbach",
                                 date_debut=datetime.date(1757, 11, 5), guerre=sept_ans)
-        self.assertEqual(self.noms()[0], "Rossbach")
+        self.assertNotIn("Rossbach", self.noms())
+        self.assertEqual(self.noms(guerre="anciennes"), ["Rossbach"])
+        self.assertEqual(self.noms(guerre=sept_ans.pk), [])
+        reponse = self.client.get(reverse("accueil"))
+        self.assertNotIn(sept_ans, list(reponse.context["guerres"]))
+        self.assertContains(reponse, "Batailles d'avant 1792 (1)")
         donnees = self.client.get(reverse("statistiques")).context["donnees_stats"]
         self.assertNotIn("Rossbach", [b["nom"] for b in donnees["batailles"]])
         self.assertEqual([g["nom"] for g in donnees["guerres"]], ["Première", "Deuxième"])

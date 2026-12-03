@@ -8,7 +8,7 @@ Application Django consacrée aux guerres de la Révolution et de l'Empire (1792
 
 ![Liste des batailles](docs/captures/accueil.png)
 
-La page d'accueil réunit toutes les batailles par ordre chronologique, sur une carte et dans un tableau. Chaque guerre a sa couleur (Première Coalition en bleu, Deuxième en orange…), reprise sur la carte, dans sa légende et dans le tableau. Un filtre affiche une seule guerre. Sous chaque bataille, une courte description reprend le premier paragraphe de son article Wikipédia.
+La page d'accueil réunit toutes les batailles de 1792 à 1815 par ordre chronologique, sur une carte et dans un tableau. Chaque guerre a sa couleur (Première Coalition en bleu, Deuxième en orange…), reprise sur la carte, dans sa légende et dans le tableau. Un filtre affiche une seule guerre, ou les batailles d'avant 1792 où avaient combattu les vétérans de l'Ancien Régime. Sous chaque bataille, une courte description reprend le premier paragraphe de son article Wikipédia.
 
 ### Fiche d'une bataille
 
@@ -42,9 +42,13 @@ Traités, paix, armistices et conventions, guerre par guerre, avec la carte des 
 
 ### Statistiques
 
-![Statistiques](docs/captures/statistiques.png)
+![Statistiques des batailles](docs/captures/statistiques.png)
 
-Forces engagées et pertes de chaque bataille, France contre adversaires, d'après les infobox Wikipédia (les fourchettes d'estimation sont conservées). La page fait aussi le bilan des types de décès des militaires.
+Issues des batailles année par année, forces engagées et pertes, France contre adversaires, d'après les infobox Wikipédia (les fourchettes d'estimation sont conservées) : rapport des forces, nature des pertes (tués, blessés, prisonniers), artillerie, théâtres d'opérations par pays actuel. La page fait aussi le bilan des types de décès des militaires. Un filtre restreint toute la page à une guerre.
+
+![Statistiques des militaires](docs/captures/statistiques-militaires.png)
+
+Le second onglet porte sur les hommes : vitesse d'avancement (officiers d'Ancien Régime contre officiers de la Révolution, maréchaux contre les autres), âge des généraux au combat, les plus capés, vétérans d'avant 1792, bilan des commandants et adversaires les plus fréquents, départements et pays de naissance, généraux tués guerre par guerre, années de décès, dynasties militaires, titres de noblesse et Légion d'honneur.
 
 ## Comment la base est construite
 
@@ -52,7 +56,7 @@ Tout est construit automatiquement : aucune donnée n'est saisie à la main. Cha
 
 | Ordre | Commande | Ce qu'elle apporte |
 |---|---|---|
-| 1 | `importer_batailles` | Les batailles : infobox Wikipédia (date, lieu, issue, belligérants, forces, pertes, image), coordonnées et guerre, courte description, commandants et participants Wikidata avec leur fiche. `--guerre <QID>` rattache la bataille à une guerre choisie. |
+| 1 | `importer_batailles` | Les batailles : infobox Wikipédia (date, lieu, issue, belligérants, forces, pertes, image), coordonnées et guerre, courte description, commandants et participants Wikidata avec leur fiche. `--guerre <QID>` rattache la bataille à une guerre choisie. Un article sans infobox n'est importé que si Wikidata le classe comme bataille ou siège : date, lieu et coordonnées viennent alors de Wikidata, et les militaires de l'étape suivante. |
 | 2 | `completer_resumes` | La courte description des batailles importées avant que l'import la prenne en charge. |
 | 3 | `relier_batailles` | Les militaires cités dans le récit des batailles et dans leurs « ordres de bataille », et les batailles citées dans l'article de chaque militaire. L'infobox ne nomme que les chefs, et Wikidata est incomplet. |
 | 4 | `importer_militaires` | Des militaires choisis hors bataille, par exemple les 26 maréchaux d'Empire. |

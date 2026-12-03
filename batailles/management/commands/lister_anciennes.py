@@ -29,8 +29,7 @@ FICHIER = Path(settings.BASE_DIR) / "batch" / "listes" / "avant-1792.tsv"
 ANNEE_LIMITE = 1792          # batailles strictement antérieures
 NAISSANCE_MAX = 1776         # 16 ans en 1792
 RE_TITRE = re.compile(r"^(Bataille|Combat|Siège|Prise|Affaire|Journée)s? (de|d'|des|du)\b")
-# Nature Wikidata (P31) d'une bataille, d'un siège, d'une bataille navale
-Q_BATAILLES = {"Q178561", "Q188055", "Q1261499", "Q645883", "Q831663"}
+Q_BATAILLES = w.Q_BATAILLES
 Q_GUERRE = {"Q198", "Q103495", "Q1006311", "Q8465"}  # guerre, guerre mondiale, guerre de coalition, guerre civile
 
 

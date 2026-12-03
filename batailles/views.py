@@ -8,6 +8,11 @@ from .couleurs import couleur_guerre
 from .models import Bataille, Guerre, LienPersonne, Militaire, Participation, Personne, Relation, Traite
 
 
+# L'accueil et les statistiques portent sur les guerres de la Révolution et de l'Empire : les batailles d'avant 1792
+# (carrière ancienne des vétérans : guerre de Sept Ans, d'indépendance américaine…) n'y entrent pas.
+ANNEE_DEBUT_STATS = 1792
+
+
 def _point(b, **extra):
     return {
         "nom": b.nom,
@@ -23,16 +28,22 @@ def accueil(request):
     # Ordre chronologique explicite : Django ignore Meta.ordering dans les requêtes avec agrégat (Count)
     batailles = (Bataille.objects.select_related("guerre").annotate(nb=Count("participations"))
                  .order_by(F("date_debut").asc(nulls_last=True), "nom"))
-    # Filtre par guerre : pk, ou « aucune » pour les batailles sans guerre
+    # Batailles d'avant 1792 (citées par les vétérans de l'Ancien Régime) : seulement sur demande
+    anciennes = Q(date_debut__year__lt=ANNEE_DEBUT_STATS)
+    # Filtre par guerre : pk, « aucune » pour les batailles sans guerre, « anciennes » pour celles d'avant 1792
     guerre = request.GET.get("guerre", "")
-    if guerre == "aucune":
-        batailles = batailles.filter(guerre__isnull=True)
-    elif guerre.isdigit():
-        batailles = batailles.filter(guerre_id=int(guerre))
+    if guerre == "anciennes":
+        batailles = batailles.filter(anciennes)
     else:
-        guerre = ""
+        batailles = batailles.exclude(anciennes)
+        if guerre == "aucune":
+            batailles = batailles.filter(guerre__isnull=True)
+        elif guerre.isdigit():
+            batailles = batailles.filter(guerre_id=int(guerre))
+        else:
+            guerre = ""
     # Guerres du menu, dans l'ordre chronologique de leur première bataille
-    guerres = _guerres_filtre()
+    guerres = _guerres_filtre(depuis=ANNEE_DEBUT_STATS)
     points = [_point(b, nb=b.nb, guerre=str(b.guerre or ""), **couleur_guerre(b.guerre))
               for b in batailles if b.a_coordonnees]
     return render(request, "batailles/accueil.html", {
@@ -41,7 +52,8 @@ def accueil(request):
         "nb_militaires": Militaire.objects.count(),
         "guerres": guerres,
         "guerre": guerre,
-        "nb_sans_guerre": Bataille.objects.filter(guerre__isnull=True).count(),
+        "nb_sans_guerre": Bataille.objects.filter(guerre__isnull=True).exclude(anciennes).count(),
+        "nb_anciennes": Bataille.objects.filter(anciennes).count(),
     })
 
 
@@ -320,11 +332,6 @@ def _bilan_camp(effectifs):
     }
 
 
-# Les statistiques portent sur les guerres de la Révolution et de l'Empire : les batailles d'avant 1792
-# (carrière ancienne des vétérans : guerre de Sept Ans, d'indépendance américaine…) n'y entrent pas.
-ANNEE_DEBUT_STATS = 1792
-
-
 def _pays_bataille(qid):
     """Pays actuel d'une bataille, lu dans le cache Wikimedia seulement ("" si inconnu).
 
@@ -361,10 +368,8 @@ def _pays_bataille(qid):
 def _guerres_filtre(depuis=None):
     """Guerres ayant des batailles, dans l'ordre chronologique (menu « Guerre » des pages Batailles et Statistiques).
     `depuis` : année ; ne garder que les guerres qui ont au moins une bataille depuis cette année."""
-    qs = Guerre.objects.annotate(nb=Count("batailles"), debut=Min("batailles__date_debut"))
-    if depuis:
-        qs = qs.annotate(nb_periode=Count("batailles", filter=~Q(batailles__date_debut__year__lt=depuis)))
-        qs = qs.filter(nb_periode__gt=0)
+    periode = ~Q(batailles__date_debut__year__lt=depuis) if depuis else Q()
+    qs = Guerre.objects.annotate(nb=Count("batailles", filter=periode), debut=Min("batailles__date_debut", filter=periode))
     return qs.filter(nb__gt=0).order_by(F("debut").asc(nulls_last=True), "nom")
 
 

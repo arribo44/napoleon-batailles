@@ -24,6 +24,8 @@ WIKIDATA_SPARQL = "https://query.wikidata.org/sparql"
 COMMONS_FILEPATH = "https://commons.wikimedia.org/wiki/Special:FilePath/"
 
 Q_HUMAIN = "Q5"
+# Nature Wikidata (P31) d'une bataille, d'un siège, d'une bataille navale
+Q_BATAILLES = {"Q178561", "Q188055", "Q1261499", "Q645883", "Q831663"}
 # Entités considérées comme « la France » pour rattacher un militaire à son camp
 Q_FRANCE = {"Q142", "Q71084", "Q58296", "Q70802", "Q7128", "Q70972", "Q113072"}
 

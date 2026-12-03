@@ -8,6 +8,7 @@
     <option value="">Toutes les guerres</option>
     {% for g in guerres %}<option value="{{ g.pk }}" {% if g.pk|stringformat:"s" == guerre %}selected{% endif %}>{{ g.nom }} ({{ g.nb }})</option>{% endfor %}
     {% if nb_sans_guerre %}<option value="aucune" {% if guerre == "aucune" %}selected{% endif %}>Sans guerre ({{ nb_sans_guerre }})</option>{% endif %}
+    {% if nb_anciennes %}<option value="anciennes" {% if guerre == "anciennes" %}selected{% endif %}>Batailles d'avant 1792 ({{ nb_anciennes }})</option>{% endif %}
   </select>
   <noscript><button type="submit">Filtrer</button></noscript>
 </form>
