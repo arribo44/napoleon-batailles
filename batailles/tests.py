@@ -1107,3 +1107,20 @@ class EffectifValideTests(TestCase):
         self.assertEqual(sorted(b.effectifs.values_list("texte", "categorie", "valide")),
                          [("28 navires de ligne", "navires", False), ("3 hommes", "navires", True),
                           ("30 navires de ligne", "navires", False)])
+
+    def test_actions_valider(self):
+        from django.contrib.auth.models import User
+        from .models import Bataille, Effectif
+        b = Bataille.objects.create(nom="B", wikidata_id="Q2", wikipedia_titre="B")
+        for v in (1, 2):
+            Effectif.objects.create(bataille=b, camp=1, section="forces", categorie="hommes", valeur_min=v, valeur_max=v,
+                                    a_verifier=True, texte=str(v))
+        self.client.force_login(User.objects.create_superuser("admin", "", "x"))
+        url = "/admin/batailles/effectif/"
+        r = self.client.post(url, {"action": "valider", "select_across": "1", "index": "0",
+                                   "_selected_action": list(Effectif.objects.values_list("pk", flat=True))})
+        self.assertEqual(r.status_code, 302)
+        self.assertEqual(list(Effectif.objects.values_list("valide", "a_verifier").distinct()), [(True, False)])
+        self.client.post(url, {"action": "devalider", "select_across": "1", "index": "0",
+                               "_selected_action": list(Effectif.objects.values_list("pk", flat=True))})
+        self.assertFalse(Effectif.objects.filter(valide=True).exists())

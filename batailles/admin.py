@@ -81,6 +81,17 @@ class EffectifAdmin(admin.ModelAdmin):
     list_editable = ["categorie", "valeur_min", "valeur_max", "a_verifier", "valide"]
     search_fields = ["texte", "bataille__nom"]
     readonly_fields = ["valeur_source"]
+    actions = ["valider", "devalider"]
+
+    @admin.action(description="Valider à la main les lignes sélectionnées (gardées par les recalculs)")
+    def valider(self, request, queryset):
+        n = queryset.update(valide=True, a_verifier=False)
+        self.message_user(request, f"{n} ligne(s) validée(s) à la main.")
+
+    @admin.action(description="Annuler la validation des lignes sélectionnées (de nouveau recalculées)")
+    def devalider(self, request, queryset):
+        n = queryset.update(valide=False)
+        self.message_user(request, f"{n} ligne(s) de nouveau recalculable(s).")
 
     def save_model(self, request, obj, form, change):
         modifie = set(form.changed_data)
