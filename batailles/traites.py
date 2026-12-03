@@ -187,6 +187,10 @@ def importer_traites_guerre(guerre, journal=print):
             nom_lieu = w.libelle(ents_lieux[lq])
             lat, lon = w.coordonnees(ents_lieux[lq])
         parties = [{"nom": lib.get(p, p), "qid": p} for prop in ("P1891", "P710") for p in w.qids_de(e, prop)]
+        existant = Traite.objects.filter(wikidata_id=q, guerre_manuelle=True).exclude(guerre=guerre).first()
+        if existant:  # rattaché à une autre guerre dans l'admin : on n'y touche pas
+            journal(f"  laissé dans « {existant.guerre} » (guerre choisie à la main) : {existant.nom}")
+            continue
         t, _ = Traite.objects.update_or_create(wikidata_id=q, defaults={
             "nom": w.libelle(e)[:1].upper() + w.libelle(e)[1:],
             "wikipedia_titre": titre,
@@ -210,7 +214,7 @@ def importer_traites_guerre(guerre, journal=print):
         journal(f"  {t.nom} ({t.date or 'date inconnue'}, {t.lieu or 'lieu inconnu'}) — {t.type_traite}"
                 + (f" — batailles : {', '.join(b.nom for b in liees)}" if liees else ""))
     # Traités de cette guerre qui ne sont plus retenus (critères resserrés)
-    anciens = guerre.traites.exclude(pk__in=[t.pk for t in traites])
+    anciens = guerre.traites.exclude(pk__in=[t.pk for t in traites]).exclude(guerre_manuelle=True)
     for t in anciens:
         journal(f"  retiré : {t.nom}")
     anciens.delete()

@@ -90,7 +90,12 @@ class LienPersonneAdmin(admin.ModelAdmin):
 
 @admin.register(Traite)
 class TraiteAdmin(admin.ModelAdmin):
-    list_display = ["nom", "date", "lieu", "type_traite", "guerre"]
-    list_filter = ["guerre", "type_traite"]
+    list_display = ["nom", "date", "lieu", "type_traite", "guerre", "guerre_manuelle"]
+    list_filter = ["guerre", "guerre_manuelle", "type_traite"]
     search_fields = ["nom", "lieu", "wikidata_id"]
     autocomplete_fields = ["batailles"]
+
+    def save_model(self, request, obj, form, change):
+        if change and "guerre" in form.changed_data:  # correction à la main : l'import la respectera
+            obj.guerre_manuelle = True
+        super().save_model(request, obj, form, change)

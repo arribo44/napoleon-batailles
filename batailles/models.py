@@ -475,6 +475,10 @@ class Traite(ImageCommons):
     guerre = models.ForeignKey(Guerre, null=True, blank=True, on_delete=models.SET_NULL, related_name="traites")
     batailles = models.ManyToManyField(Bataille, blank=True, related_name="traites",
                                        help_text="Batailles citées par l'article du traité, ou qui le citent")
+    guerre_manuelle = models.BooleanField(
+        "guerre choisie à la main", default=False,
+        help_text="Guerre corrigée dans l'admin : l'import ne la change plus et ne retire plus le traité",
+    )
     date_import = models.DateTimeField(auto_now=True)
 
     class Meta:
