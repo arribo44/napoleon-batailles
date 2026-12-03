@@ -17,10 +17,16 @@ class GuerreAdmin(admin.ModelAdmin):
 
 @admin.register(Bataille)
 class BatailleAdmin(admin.ModelAdmin):
-    list_display = ["nom", "date_debut", "guerre", "latitude", "longitude"]
-    list_filter = ["guerre"]
-    search_fields = ["nom", "lieu"]
+    list_display = ["nom", "date_debut", "guerre", "latitude", "longitude", "coordonnees_approx", "coordonnees_manuelles"]
+    list_filter = ["guerre", "coordonnees_approx", "coordonnees_manuelles"]
+    search_fields = ["nom", "lieu", "wikidata_id"]
     inlines = [ParticipationInline]
+
+    def save_model(self, request, obj, form, change):
+        # Latitude ou longitude modifiées à la main : l'import ne les remplace plus, et elles ne sont plus approximatives
+        if change and {"latitude", "longitude"} & set(form.changed_data):
+            obj.coordonnees_manuelles, obj.coordonnees_approx = True, False
+        super().save_model(request, obj, form, change)
 
 
 @admin.action(description="Ajouter à la liste Réseau")

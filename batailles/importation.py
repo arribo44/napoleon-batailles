@@ -205,6 +205,8 @@ def importer_bataille(titre, avec_wikidata=True, journal=print, guerre_qid=None,
                 defaults={"nom": w.titre_frwiki(ge) or w.libelle(ge), "wikipedia_titre": w.titre_frwiki(ge)},
             )
 
+        # Coordonnées saisies à la main (admin) : conservées
+        manuelles = Bataille.objects.filter(wikidata_id=qid, coordonnees_manuelles=True).exists()
         bataille, _ = Bataille.objects.update_or_create(
             wikidata_id=qid,
             defaults={
@@ -214,9 +216,8 @@ def importer_bataille(titre, avec_wikidata=True, journal=print, guerre_qid=None,
                 "date_debut": date_debut,
                 "date_fin": date_fin,
                 "lieu": lieu,
-                "latitude": lat,
-                "longitude": lon,
-                "coordonnees_approx": approx and lat is not None,
+                **({} if manuelles else {"latitude": lat, "longitude": lon,
+                                         "coordonnees_approx": approx and lat is not None}),
                 "issue": ib["general"].get("Issue", {}).get("texte", ""),
                 **({"resume": resume} if resume is not None else {}),
                 "image_url": ib["image"] or w.image_commons(eb, 800),

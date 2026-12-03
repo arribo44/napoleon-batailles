@@ -35,6 +35,10 @@ class Bataille(models.Model):
     lieu = models.CharField(max_length=500, blank=True)
     latitude = models.FloatField(null=True, blank=True)
     longitude = models.FloatField(null=True, blank=True)
+    coordonnees_manuelles = models.BooleanField(
+        "coordonnées saisies à la main", default=False,
+        help_text="Latitude et longitude corrigées à la main : l'import ne les remplace plus",
+    )
     coordonnees_approx = models.BooleanField(
         "position approximative", default=False,
         help_text="Coordonnées du lieu Wikidata de la bataille (P276) : la bataille elle-même n'en a pas",
