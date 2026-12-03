@@ -235,3 +235,12 @@ h2.partie { margin-top: 2.2rem; }
 .familles li { break-inside: avoid; margin-bottom: .35rem; font-size: 14px; }
 .familles small { color: var(--text-secondary); }
 .familles a.hors-filtre { color: var(--text-secondary); }
+
+/* Zones de recherche : bouton « × » pour effacer la saisie (saisie.js), à la place de la croix native de Chrome */
+.saisie-effacable { position: relative; display: inline-block; }
+.saisie-effacable input[type="search"] { padding-right: 2rem; }
+.saisie-effacable input[type="search"]::-webkit-search-cancel-button { -webkit-appearance: none; display: none; }
+.effacer-saisie { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); border: 0; background: none;
+  font-size: 1.25rem; line-height: 1; padding: 2px 6px; color: var(--gris); cursor: pointer; border-radius: 3px; }
+.effacer-saisie:hover, .effacer-saisie:focus-visible { color: var(--texte, #222); background: #0001; }
+.effacer-saisie[hidden] { display: none; }

@@ -23,6 +23,7 @@
 <footer>Données : Wikipédia (infobox) et Wikidata, CC BY-SA / CC0. Images : Wikimedia Commons.</footer>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="{% static_v 'batailles/liens.js' %}"></script>
+<script src="{% static_v 'batailles/saisie.js' %}"></script>
 {# Données JSON et scripts propres à la page : avant carte.js, qui lit les données des cartes #}
 {% block scripts %}{% endblock %}
 {% if points is not None %}{{ points|json_script:"points" }}<script src="{% static_v 'batailles/carte.js' %}"></script>{% endif %}

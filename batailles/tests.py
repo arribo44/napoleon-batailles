@@ -607,6 +607,14 @@ class CoordonneesDuLieuTests(TestCase):
         self.assertEqual(self.lieu("Bataille de la Nive", "Rives de la Nive", (), ["Nive"]), (None, None))  # rivière
 
 
+class SaisieEffacableTests(TestCase):
+    def test_script_charge(self):
+        """Le bouton « × » des zones de recherche (saisie.js) est chargé sur toutes les pages."""
+        from django.urls import reverse
+        for nom in ("militaires", "souverains", "traites", "accueil"):
+            self.assertContains(self.client.get(reverse(nom)), "batailles/saisie.js")
+
+
 class LiaisonTests(TestCase):
     HTML = """<div class="mw-parser-output"><table class="infobox_v2"><tr><td><a href="/wiki/Napol%C3%A9on_Ier">Napoléon</a></td></tr></table>
     <div class="mw-heading"><h2>Contexte</h2></div><p>Le plan de <a href="/wiki/Karl_Mack">Mack</a> échoue.</p>
