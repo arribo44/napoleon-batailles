@@ -1124,3 +1124,22 @@ class EffectifValideTests(TestCase):
         self.client.post(url, {"action": "devalider", "select_across": "1", "index": "0",
                                "_selected_action": list(Effectif.objects.values_list("pk", flat=True))})
         self.assertFalse(Effectif.objects.filter(valide=True).exists())
+
+
+class EffectifsLectureTests(TestCase):
+    def lire(self, texte):
+        from .effectifs import analyser
+        return [(r["categorie"], r["valeur_min"], r["a_verifier"]) for r in analyser(texte, "pertes")]
+
+    def test_dates_et_materiel_ignores(self):
+        for t in ("6 juin :", "(combats du 12 au 20 octobre)", "aucune le 14 juillet", "50 caissons", "200 charriots",
+                  "60 000 cartouches", "300 carabines et fusils"):
+            self.assertEqual(self.lire(t), [], t)
+        self.assertEqual(self.lire("5 000 tués, blessés et prisonniers du 21 au 23 août"), [("pertes", 5000, False)])
+
+    def test_chiffres_qui_s_additionnent(self):
+        self.assertEqual(self.lire("Morts ou blessés 3 129 Britanniques, 2 038 Portugais"),
+                         [("morts_blesses", 3129, False), ("morts_blesses", 2038, False)])
+        self.assertEqual(self.lire("Lérida : 8 000 tués, blessés ou prisonniers\nMargalef : 3 000 tués, blessés ou prisonniers"),
+                         [("pertes", 8000, False), ("pertes", 3000, False)])
+        self.assertEqual(self.lire("12 000 morts\n15 000 morts"), [("morts", 12000, True), ("morts", 15000, True)])

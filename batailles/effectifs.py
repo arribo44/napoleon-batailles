@@ -48,6 +48,12 @@ MOTS = [
 ]
 RE_MOTS = [(re.compile(r"\b(?:" + m + r")\b", re.IGNORECASE), c) for m, c in MOTS]
 RE_RENFORT = re.compile(r"renforts?|réserves?|non[- ]engagés?|non engagés?|arrivés? (?:en fin|tardivement)", re.IGNORECASE)
+MOIS = r"(?:janvier|février|fevrier|mars|avril|mai|juin|juillet|août|aout|septembre|octobre|novembre|décembre|decembre)"
+# « 6 juin », « du 21 au 23 août », « (combats du 12 au 20 octobre) », « le 14 juillet 1795 » : des dates, pas des chiffres
+RE_DATE = re.compile(r"\b(?:\d{1,2}(?:er)?\s*(?:au|et|-|–)\s*)?\d{1,2}(?:er)?\s+" + MOIS + r"\b(?:\s+\d{4})?", re.IGNORECASE)
+# Matériel pris ou perdu (pas de catégorie) : ignoré
+RE_MATERIEL = re.compile(r"^\s*(?:\w+\s+){0,2}?(?:caissons?|ch?arr?iots?|cartouches?|fusils?|carabines?|munitions?|"
+                         r"voitures?|fourgons?|chevaux|mulets?|bœufs?|rations?|tentes?)\b", re.IGNORECASE)
 RE_APPROX = re.compile(r"environ|~|≈|plus de|près de|moins de|au moins|quelque|approximativement|\?", re.IGNORECASE)
 RE_SOUS_ENSEMBLE = re.compile(r"\bdont\s*$", re.IGNORECASE)
 
@@ -72,11 +78,14 @@ def analyser(texte, section):
     for ligne in (l.strip() for l in (texte or "").split("\n")):
         if not ligne:
             continue
-        valeurs = list(RE_VALEUR.finditer(ligne))
+        lue = RE_DATE.sub(lambda m: " " * len(m.group()), ligne)  # dates masquées (mêmes positions)
+        valeurs = list(RE_VALEUR.finditer(lue))
         for i, m in enumerate(valeurs):
             debut_suivant = valeurs[i + 1].start() if i + 1 < len(valeurs) else len(ligne)
             fin_precedent = valeurs[i - 1].end() if i else 0
-            apres, avant = ligne[m.end():debut_suivant], ligne[fin_precedent:m.start()]
+            apres, avant = lue[m.end():debut_suivant], lue[fin_precedent:m.start()]
+            if RE_MATERIEL.match(apres):  # « 50 caissons », « 60 000 cartouches »
+                continue
             if RE_SOUS_ENSEMBLE.search(avant):  # « dont 10 000 cavaliers » : déjà compté dans le total
                 continue
             vmin = _entier(m.group(1))
@@ -87,6 +96,9 @@ def analyser(texte, section):
             a_verifier = False
             # « 28 navires de ligne / 4 frégates / 3 autres » : « autres » reprend la catégorie de la ligne précédente
             if cat is None and re.match(r"\s*autres?\b", apres, re.I) and resultat:
+                cat = resultat[-1]["categorie"]
+            # « Morts ou blessés 3 129 Britanniques, 2 038 Portugais » : la catégorie du chiffre précédent de la ligne
+            if cat is None and i and resultat and resultat[-1]["texte"] == ligne[:500]:
                 cat = resultat[-1]["categorie"]
             if cat is None:
                 # Nombre seul : une année (« chiffres de 1806 ») ou une valeur sans unité
@@ -112,7 +124,12 @@ def analyser(texte, section):
         vues.setdefault(r["categorie"], []).append(r)
     for groupe in vues.values():
         # Plusieurs lignes de navires (ligne, frégates, brûlots…) ou de canons s'additionnent : rien à vérifier
-        if len(groupe) > 1 and groupe[0]["categorie"] not in (C.HOMMES, C.NAVIRES, C.CANONS, C.CANONS_PERDUS):
+        # Plusieurs chiffres d'une même ligne (« 3 129 Britanniques, 2 038 Portugais ») aussi
+        # Lignes de combats distincts (« Lérida : 8 000 tués… », « Margalef : 3 000… ») aussi
+        etiquettes = [re.match(r"\s*([^:\d]{2,40}?)\s*:", r["texte"]) for r in groupe]
+        distincts = all(etiquettes) and len({e.group(1).lower() for e in etiquettes}) == len({r["texte"] for r in groupe})
+        if (len(groupe) > 1 and groupe[0]["categorie"] not in (C.HOMMES, C.NAVIRES, C.CANONS, C.CANONS_PERDUS)
+                and len({r["texte"] for r in groupe}) > 1 and not distincts):
             for r in groupe:
                 r["a_verifier"] = True
     return resultat
