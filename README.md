@@ -30,7 +30,7 @@ Naissance, décès (avec son type : au combat, exécuté, maladie… et la phras
 
 ### Réseau
 
-![Réseau de Michel Ney](docs/captures/reseau.png)
+![Réseau familial de Michel Ney, sur deux niveaux](docs/captures/reseau.png)
 
 Le graphe des liens d'une personne : famille, mariages, liens professionnels (aide de camp, dame de compagnie…), batailles communes et commandement (« sous les ordres de »), jusqu'à trois niveaux. Un clic ouvre une fiche, un double-clic recentre le graphe sur une autre personne.
 
