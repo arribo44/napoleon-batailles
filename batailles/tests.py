@@ -1,3 +1,5 @@
+import datetime
+
 from django.test import TestCase
 
 from . import wikimedia as w
@@ -950,3 +952,16 @@ class StatistiquesMilitairesTests(TestCase):
         self.assertEqual(r.status_code, 200)
         self.assertEqual(r.context["guerre"], str(self.g.pk))
         self.assertEqual([g["nom"] for g in r.context["donnees_militaires"]["guerres"]], ["Première"])
+
+
+class DateTexteTests(TestCase):
+    def test_dates_en_clair(self):
+        from batailles.importation import _date_infobox
+        d = datetime.date
+        cas = {"25 septembre 1811": (d(1811, 9, 25), d(1811, 9, 25)),
+               "du 24 au 31 décembre 1813": (d(1813, 12, 24), d(1813, 12, 31)),
+               "30 avril - 2 mai 1811": (d(1811, 4, 30), d(1811, 5, 2)),
+               "31 décembre 1813 - 2 janvier 1814": (d(1813, 12, 31), d(1814, 1, 2)),
+               "Été 1799": (None, None)}
+        for texte, attendu in cas.items():
+            self.assertEqual(_date_infobox({"Date": {"dates": [], "texte": texte}}), attendu, texte)

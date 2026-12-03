@@ -23,6 +23,35 @@ def _date_infobox(general):
             out.append(datetime.date.fromisoformat(d[:10]))
         except ValueError:
             pass
+    return (out[0], out[-1]) if out else _date_texte(general.get("Date", {}).get("texte", ""))
+
+
+MOIS = ("janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre",
+        "décembre")
+RE_JETON = re.compile(r"\b(1er|\d{4}|\d{1,2}|%s)\b" % "|".join(MOIS), re.I)
+
+
+def _date_texte(texte):
+    """Dates écrites en clair : « 25 septembre 1811 », « du 24 au 31 décembre 1813 », « 30 avril - 2 mai 1811 »."""
+    dates = []  # [jour, mois, année], complétés ensuite par la droite
+    for j in RE_JETON.findall(texte):
+        j = j.lower()
+        if j in MOIS:
+            if dates and dates[-1][1] is None:
+                dates[-1][1] = MOIS.index(j) + 1
+        elif len(j) == 4:
+            for d in dates:
+                d[2] = d[2] or int(j)
+        else:
+            dates.append([1 if j == "1er" else int(j), None, None])
+    for i in range(len(dates) - 2, -1, -1):  # « du 24 au 31 décembre » : mois repris de la date suivante
+        dates[i][1] = dates[i][1] or dates[i + 1][1]
+    out = []
+    for j, m, a in dates:
+        try:
+            out.append(datetime.date(a, m, j))
+        except (TypeError, ValueError):
+            pass
     return (out[0], out[-1]) if out else (None, None)
 
 
