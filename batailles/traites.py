@@ -33,6 +33,38 @@ RE_LIEU_TITRE = re.compile(r"^(?:Traité|Paix|Armistice|Convention|Capitulation|
                            r"(.+?)(?: du \d.*| \(.*\))?$")
 
 
+def _garder_ailleurs(existant, guerre, sources, liens, d):
+    """Raison de laisser un traité à l'autre guerre qui l'a déjà, ou "" pour le rattacher à `guerre`.
+
+    Par ordre : guerre choisie à la main ; l'article du traité ne cite que l'une des deux guerres ; l'article de
+    l'autre guerre le cite lui-même, ici seulement l'article d'une bataille ; la paix clôt la guerre dont les
+    combats sont terminés à sa date (paix d'Amiens : deuxième coalition plutôt que Révolution haïtienne).
+    """
+    autre = existant.guerre
+    if existant.guerre_manuelle:
+        return "guerre choisie à la main"
+    cite = {g: (g.wikipedia_titre or g.nom) in liens for g in (autre, guerre)}
+    if cite[autre] != cite[guerre]:
+        return "guerre citée par l'article du traité" if cite[autre] else ""
+    direct = {g: _direct(s, g) for g, s in ((autre, existant.sources), (guerre, sources))}
+    if direct[autre] != direct[guerre]:
+        return "cité par l'article de cette guerre" if direct[autre] else ""
+    if d:
+        # Part des batailles de chaque guerre livrées après le traité : une paix clôt la guerre dont presque tous
+        # les combats sont passés (une bataille mal rattachée ne fausse pas la mesure, contrairement à la dernière date)
+        apres = {g: g.batailles.filter(date_debut__gt=d).count() / max(1, g.batailles.exclude(date_debut=None).count())
+                 for g in (autre, guerre)}
+        if apres[autre] < apres[guerre]:
+            return "ses combats sont terminés à la date du traité"
+    return ""
+
+
+def _direct(sources, guerre):
+    """Le traité est-il cité par l'article de la guerre elle-même, ou rattaché à elle par Wikidata (P361) ?"""
+    article = f"Lien de l'article « {guerre.wikipedia_titre or guerre.nom} »"
+    return any(s == article or s.startswith("Wikidata") for s in sources or [])
+
+
 def _liens_article(titre):
     _, _, html = w.page_rendue(titre)
     soup = BeautifulSoup(html, "html.parser")
@@ -187,9 +219,9 @@ def importer_traites_guerre(guerre, journal=print):
             nom_lieu = w.libelle(ents_lieux[lq])
             lat, lon = w.coordonnees(ents_lieux[lq])
         parties = [{"nom": lib.get(p, p), "qid": p} for prop in ("P1891", "P710") for p in w.qids_de(e, prop)]
-        existant = Traite.objects.filter(wikidata_id=q, guerre_manuelle=True).exclude(guerre=guerre).first()
-        if existant:  # rattaché à une autre guerre dans l'admin : on n'y touche pas
-            journal(f"  laissé dans « {existant.guerre} » (guerre choisie à la main) : {existant.nom}")
+        existant = Traite.objects.filter(wikidata_id=q).exclude(guerre=guerre).exclude(guerre=None).first()
+        if existant and (garder := _garder_ailleurs(existant, guerre, qids[q], liens, d)):
+            journal(f"  laissé dans « {existant.guerre} » ({garder}) : {existant.nom}")
             continue
         t, _ = Traite.objects.update_or_create(wikidata_id=q, defaults={
             "nom": w.libelle(e)[:1].upper() + w.libelle(e)[1:],
