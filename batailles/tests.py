@@ -1062,3 +1062,14 @@ class DistinctionsTests(TestCase):
                          [(13, 1, "NEY", False, "Michel Ney"), (13, 2, "DAVOUST", False, "Louis Nicolas Davout"),
                           (14, 2, "LASALLE", True, "X")])
         self.assertEqual(arc[0]["armees"], "ARMEES DU DANUBE")
+
+
+class EffectifsNavalsTests(TestCase):
+    def test_bataille_navale(self):
+        from .effectifs import analyser
+        forces = analyser("28 navires de ligne\n4 frégates\n2 brûlots\n3 autres\n(1 820 canons en ligne)", "forces")
+        self.assertEqual([(r["categorie"], r["valeur_min"], r["a_verifier"]) for r in forces],
+                         [("navires", 28, False), ("navires", 4, False), ("navires", 2, False), ("navires", 3, False),
+                          ("canons", 1820, False)])
+        pertes = analyser("149 morts\n6 navires endommagés\n1 brûlot coulé", "pertes")
+        self.assertEqual([r["categorie"] for r in pertes], ["morts", "navires", "navires"])

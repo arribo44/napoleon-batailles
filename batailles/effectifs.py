@@ -40,7 +40,9 @@ MOTS = [
     (r"disparus?", C.DISPARUS),
     (r"canons?|pièces(?: d'artillerie)?|bouches à feu", C.CANONS),
     (r"drapeaux?|étendards?|aigles?", C.DRAPEAUX),
-    (r"navires?|vaisseaux?|frégates?", C.NAVIRES),
+    (r"navires?|vaisseaux?|frégates?|brûlots?|corvettes?|bricks?|goélettes?|cotres?|chaloupes?|canonnières?|"
+     r"galères?|galiotes?|flûtes?|bombardes?|chebecs?|chébecs?|tartanes?|bâtiments?|voiles|transports?|"
+     r"navires? de ligne|bateaux?", C.NAVIRES),
     (r"hommes|soldats|combattants|fantassins|cavaliers|sabres|baïonnettes|militaires", C.HOMMES),
     (r"pertes?", C.PERTES),
 ]
@@ -83,6 +85,9 @@ def analyser(texte, section):
                 vmin, vmax = vmax, vmin
             cat = _categorie(apres) or _categorie(avant)
             a_verifier = False
+            # « 28 navires de ligne / 4 frégates / 3 autres » : « autres » reprend la catégorie de la ligne précédente
+            if cat is None and re.match(r"\s*autres?\b", apres, re.I) and resultat:
+                cat = resultat[-1]["categorie"]
             if cat is None:
                 # Nombre seul : une année (« chiffres de 1806 ») ou une valeur sans unité
                 if not m.group(2) and 1700 <= vmin <= 1899 and not re.search(_ESP, m.group(1)):
@@ -106,7 +111,8 @@ def analyser(texte, section):
     for r in resultat:
         vues.setdefault(r["categorie"], []).append(r)
     for groupe in vues.values():
-        if len(groupe) > 1 and groupe[0]["categorie"] not in (C.HOMMES,):
+        # Plusieurs lignes de navires (ligne, frégates, brûlots…) ou de canons s'additionnent : rien à vérifier
+        if len(groupe) > 1 and groupe[0]["categorie"] not in (C.HOMMES, C.NAVIRES, C.CANONS, C.CANONS_PERDUS):
             for r in groupe:
                 r["a_verifier"] = True
     return resultat
