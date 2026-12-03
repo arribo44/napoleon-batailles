@@ -38,6 +38,7 @@ PARALLELES_DEFAUT, PARALLELES_MAX = 1, 4
 
 # Guerres du second lot, dans l'ordre chronologique : (QID Wikidata, nom) ; titres dans batch/listes/<QID>.txt
 GUERRES_IMPORT = [
+    ("Q8628", "Guerre de Vendée"),
     ("Q689128", "Révolution haïtienne"),
     ("Q249232", "Troisième Coalition"),
     ("Q605977", "Quatrième Coalition"),
@@ -48,7 +49,7 @@ GUERRES_IMPORT = [
     ("Q2724511", "Septième Coalition"),
 ]
 # Guerres dont on importe les traités (les deux premières coalitions en plus)
-GUERRES_TRAITES = ["Q18817", "Q26749", "Q689128", "Q249232", "Q605977", "Q152499", "Q684324", "Q179250",
+GUERRES_TRAITES = ["Q18817", "Q8628", "Q26749", "Q689128", "Q249232", "Q605977", "Q152499", "Q684324", "Q179250",
                    "Q138107", "Q2724511"]
 
 ETAPES = {
