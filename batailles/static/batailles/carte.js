@@ -36,11 +36,13 @@
       coords.push(ll);
       // Couleur de la guerre (p.couleur), hachurée pour les guerres au-delà des 8 teintes (p.hachure)
       const style = p.couleur ? ` style="--c:${echapper(p.couleur)}"` : "";
-      const classe = "num" + (p.couleur ? " guerre" : "") + (p.hachure ? " hachure" : "");
+      // Position approximative (lieu de la bataille, faute de coordonnées propres) : marqueur en pointillé
+      const classe = "num" + (p.couleur ? " guerre" : "") + (p.hachure ? " hachure" : "") + (p.approx ? " approx" : "");
       const icone = L.divIcon({ className: "", html: `<div class="${classe}"${style}>${itineraire ? i + 1 : "⚔"}</div>`,
                                 iconSize: [26, 26], iconAnchor: [13, 13], popupAnchor: [0, -13] });
       const details = [p.date, p.role, p.nb ? p.nb + " militaires" : ""].filter(Boolean).join(" · ");
-      const guerre = p.guerre ? `<br><small>${echapper(p.guerre)}</small>` : "";
+      const guerre = (p.guerre ? `<br><small>${echapper(p.guerre)}</small>` : "")
+        + (p.approx ? "<br><small><i>Position approximative : celle du lieu cité</i></small>" : "");
       L.marker(ll, { icon: icone }).addTo(carte)
         .bindPopup(`<a href="${echapper(p.url)}"><b>${echapper(p.nom)}</b></a>${guerre}<br>${echapper(details)}`);
     });
@@ -53,7 +55,8 @@
         legende.onAdd = () => {
           const d = L.DomUtil.create("div", "legende-carte");
           d.innerHTML = [...guerres.values()].map((p) =>
-            `<span><i class="pastille${p.hachure ? " hachure" : ""}" style="--c:${echapper(p.couleur)}"></i>${echapper(p.guerre)}</span>`).join("");
+            `<span><i class="pastille${p.hachure ? " hachure" : ""}" style="--c:${echapper(p.couleur)}"></i>${echapper(p.guerre)}</span>`).join("")
+            + (points.some((p) => p.approx) ? '<span><i class="pastille approx"></i>Position approximative</span>' : "");
           return d;
         };
         legende.addTo(carte);

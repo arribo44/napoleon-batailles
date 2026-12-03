@@ -565,6 +565,40 @@ class PortraitLocalTests(TestCase):
             self.assertContains(self.client.get(reverse("militaires")), "/media/portraits/Q2825192.jpg")
 
 
+class CoordonneesDuLieuTests(TestCase):
+    """Position approximative d'une bataille sans coordonnées : lieu assez précis et nommé seulement."""
+
+    def setUp(self):
+        def ent(label, p31, coord=(1.0, 2.0), **alias):
+            return {"labels": {"fr": {"value": label}, **{k: {"value": v} for k, v in alias.items()}},
+                    "claims": {"P31": [{"mainsnak": {"snaktype": "value", "datavalue": {"value": {"id": p31}}}}],
+                               "P625": [{"mainsnak": {"snaktype": "value", "datavalue": {"value": {
+                                   "latitude": coord[0], "longitude": coord[1]}}}}]}}
+        self.ents = {"Qbascara": ent("Bàscara", "Q2074737"), "Qchojnow": ent("Chojnów", "Q515", de="Haynau"),
+                     "Qmunich": ent("Munich", "Q1549591"), "Qgenes": ent("Gênes", "Q515"),
+                     "Qsuriname": ent("Suriname", "Q3624078"), "Qnive": ent("Nive", "Q4022")}
+        self.titres = {"Gênes": "Qgenes", "Bamberg": "Qbascara", "Nive": "Qnive"}
+
+    def lieu(self, nom, lieu, p276=(), liens=()):
+        from unittest import mock
+
+        from .importation import coordonnees_du_lieu
+        eb = {"claims": {"P276": [{"mainsnak": {"snaktype": "value", "datavalue": {"value": {"id": q}}}} for q in p276]}}
+        with mock.patch.object(w, "entites", lambda qids, **k: {q: self.ents[q] for q in qids if q in self.ents}), \
+                mock.patch.object(w, "titres_vers_qids", lambda t: {x: self.titres[x] for x in t if x in self.titres}):
+            return coordonnees_du_lieu(eb, nom, lieu, liens)
+
+    def test_lieux(self):
+        self.assertEqual(self.lieu("Combat de Bàscara", "Bàscara, Espagne", ["Qbascara"]), (1.0, 2.0))
+        self.assertEqual(self.lieu("Combat d'Haynau", "Haynau, Basse-Silésie", ["Qchojnow"]), (1.0, 2.0))  # nom allemand
+        self.assertEqual(self.lieu("Combat de Bamberg", "Bamberg"), (1.0, 2.0))  # début du lieu pris comme titre
+        self.assertEqual(self.lieu("Bataille d'Eckmühl", "Eckmühl, Bavière", ["Qmunich"]), (None, None))  # pas nommé
+        self.assertEqual(self.lieu("Bataille de Sassello", "À 30 kilomètres au nord-ouest de Gênes", (), ["Gênes"]),
+                         (None, None))  # repère d'une distance
+        self.assertEqual(self.lieu("Bataille du Suriname", "Suriname", ["Qsuriname"]), (None, None))  # pays
+        self.assertEqual(self.lieu("Bataille de la Nive", "Rives de la Nive", (), ["Nive"]), (None, None))  # rivière
+
+
 class LiaisonTests(TestCase):
     HTML = """<div class="mw-parser-output"><table class="infobox_v2"><tr><td><a href="/wiki/Napol%C3%A9on_Ier">Napoléon</a></td></tr></table>
     <div class="mw-heading"><h2>Contexte</h2></div><p>Le plan de <a href="/wiki/Karl_Mack">Mack</a> échoue.</p>

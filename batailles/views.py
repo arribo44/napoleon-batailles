@@ -20,6 +20,7 @@ def _point(b, **extra):
         "lat": b.latitude,
         "lon": b.longitude,
         "date": b.date_debut.strftime("%d/%m/%Y") if b.date_debut else "",
+        **({"approx": True} if b.coordonnees_approx else {}),
         **extra,
     }
 

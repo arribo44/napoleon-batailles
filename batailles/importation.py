@@ -48,6 +48,50 @@ def _a_pu_combattre(e, d, age_min=14):
     return not (mort and mort < d)
 
 
+# Lieux trop vastes pour situer une bataille : pays, régions, étendues d'eau (P31)
+Q_LIEUX_VASTES = {"Q6256", "Q3624078", "Q7275", "Q3024240", "Q1620908", "Q82794", "Q10864048", "Q107390", "Q5107",
+                  "Q4022", "Q23397", "Q165", "Q9430", "Q1322134", "Q2221906", "Q15642541"}
+RE_DISTANCE = re.compile(r"\d+\s*(?:km|kilom[eè]tres?)\b", re.I)
+
+
+def _sans_accents(t):
+    import unicodedata
+    return "".join(c for c in unicodedata.normalize("NFD", t.lower()) if not unicodedata.combining(c))
+
+
+def coordonnees_du_lieu(eb, nom, lieu, liens_lieu=()):
+    """(lat, lon) du lieu d'une bataille qui n'a pas ses propres coordonnées, ou (None, None).
+
+    Candidats, dans l'ordre : liens de la ligne « Lieu » de l'infobox (`liens_lieu`, titres d'articles), article
+    portant le nom du début de cette ligne (« Bamberg »), puis lieu
+    Wikidata (P276), retenu seulement s'il est nommé dans le nom ou le lieu de la bataille, dans une langue
+    quelconque (« Combat d'Haynau » -> Chojnów, « Haynau » en allemand ; « Bataille d'Eckmühl » -> Munich : écarté).
+    Sont écartés les lieux trop vastes (pays, régions, cours d'eau, mers) et le repère d'une distance
+    (« À 30 kilomètres au nord-ouest de Gênes » : Gênes écarté)."""
+    lieu_brut = lieu
+    nom_bataille, lieu = _sans_accents(nom), _sans_accents(lieu or "")
+    distance = RE_DISTANCE.search(lieu)
+    # Liens du lieu, puis son premier segment comme titre d'article (« Bamberg », « Eckmühl, Bavière, … »)
+    titres = list(liens_lieu) + [t for t in [re.split(r"[,(\n]", lieu_brut or "")[0].strip()] if t]
+    qid_de = w.titres_vers_qids(set(titres)) if titres else {}
+    du_lien = [qid_de[t] for t in titres if t in qid_de]
+    candidats = list(dict.fromkeys(du_lien + w.qids_de(eb, "P276")))
+    ents = w.entites(set(candidats)) if candidats else {}
+    for q in candidats:
+        e = ents.get(q) or {}
+        lat, lon = w.coordonnees(e)
+        if lat is None or Q_LIEUX_VASTES & set(w.qids_de(e, "P31")):
+            continue
+        noms = {_sans_accents(n) for n in [v["value"] for v in e.get("labels", {}).values()]
+                + [a["value"] for als in e.get("aliases", {}).values() for a in als] if n}
+        dans_lieu = [lieu.index(n) for n in noms if n in lieu]
+        if distance and (min(dans_lieu) > distance.start() if dans_lieu else True):
+            continue  # repère d'une distance, ou lieu situé à distance de la bataille
+        if q in du_lien or dans_lieu or any(n in nom_bataille for n in noms):
+            return lat, lon
+    return None, None
+
+
 RE_PLURIEL = re.compile(r"^(Batailles|Combats|Sièges|Prises|Affaires|Journées)\b")
 
 
@@ -137,6 +181,11 @@ def importer_bataille(titre, avec_wikidata=True, journal=print, guerre_qid=None,
     lieu = ib["general"].get("Lieu", {}).get("texte", "")
     if not lieu and (q_lieu := (w.qids_de(eb, "P276") or [None])[0]):
         lieu = w.libelle(w.entites({q_lieu}, props="labels").get(q_lieu, {})) or ""
+    approx = lat is None
+    if approx:
+        lat, lon = coordonnees_du_lieu(eb, titre, lieu, ib["general"].get("Lieu", {}).get("liens", []))
+        if lat is not None:
+            journal(f"[{titre}] pas de coordonnées : position approximative du lieu Wikidata (P276)")
     # Participants Wikidata hors de leur vie (P607 erroné : un corsaire du XVIe siècle au siège de Calvi
     # de 1794) : écartés. Les commandants de l'infobox sont gardés tels quels.
     if date_debut:
@@ -167,6 +216,7 @@ def importer_bataille(titre, avec_wikidata=True, journal=print, guerre_qid=None,
                 "lieu": lieu,
                 "latitude": lat,
                 "longitude": lon,
+                "coordonnees_approx": approx and lat is not None,
                 "issue": ib["general"].get("Issue", {}).get("texte", ""),
                 **({"resume": resume} if resume is not None else {}),
                 "image_url": ib["image"] or w.image_commons(eb, 800),

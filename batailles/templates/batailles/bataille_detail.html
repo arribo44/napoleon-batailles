@@ -13,6 +13,7 @@
   <tr><th>Sources</th><td><a href="{{ bataille.wikipedia_url }}">Wikipédia</a> · <a href="https://www.wikidata.org/wiki/{{ bataille.wikidata_id }}">Wikidata {{ bataille.wikidata_id }}</a></td></tr>
 </table>
 <div id="carte" class="carte" data-points="points" style="height:320px; clear:both"></div>
+{% if bataille.coordonnees_approx %}<p class="sous">Position approximative : Wikidata ne donne pas les coordonnées de la bataille, la carte montre celles du lieu cité.</p>{% endif %}
 
 <h2>Forces en présence</h2>
 {% if bataille.infobox.source == "texte" %}<p class="sous">L'article Wikipédia n'a pas d'infobox : camps, commandants, forces, pertes et issue sont lus dans son texte, à vérifier.</p>{% endif %}

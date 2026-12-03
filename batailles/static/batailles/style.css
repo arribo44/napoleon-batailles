@@ -223,6 +223,9 @@ small.resume { display: block; color: var(--gris); line-height: 1.35; margin-top
 td.guerre { white-space: nowrap; }
 .num.guerre { background-color: var(--c); }
 .legende-carte .pastille { width: 11px; height: 11px; margin-right: 5px; }
+/* Position approximative (lieu cité, faute de coordonnées de la bataille) : contour en pointillé, fond atténué */
+.num.approx { border: 2px dashed #222; opacity: .75; }
+.legende-carte .pastille.approx { background: #fff; border: 1.5px dashed #222; box-sizing: border-box; }
 .leaflet-marker-icon > .num { width: 100%; height: 100%; box-sizing: border-box; line-height: 22px; }
 /* Statistiques : onglets Batailles / Militaires, grandes parties, dynasties */
 .onglets { font: 15px sans-serif; margin: -.4rem 0 .6rem; }
