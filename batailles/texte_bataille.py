@@ -32,12 +32,13 @@ from . import wikimedia as w
 
 # Peuples et pays : (motif, belligérant). « franco-batave », « russo-allemande » : les deux.
 PEUPLES = [
-    (r"fran[cç]\w*|franco\b", "France"),
+    (r"fran[cç]\w*|franco\b|républicains?\b|républicaines?\b", "France"),
+    (r"vendéen\w*|royalistes?\b|chouans?\b|insurgés?\b", "Vendéens"),
     (r"batave\w*|hollandais\w*|néerlandais\w*", "République batave"),
     (r"prussi\w+|prusse", "Prusse"),
     (r"russ[eo]s?\b|russes?\b|russie|russo\b", "Russie"),
-    (r"britanni\w+|anglais\w*|écossais\w*", "Royaume-Uni"),
-    (r"autrichi\w+|autriche", "Autriche"),
+    (r"britanni\w+|anglais\w*|écossais\w*|grande-bretagne|angleterre", "Royaume-Uni"),
+    (r"autrichi\w+|autriche|habsbourg|impériaux", "Autriche"),
     (r"polonais\w*|pologne", "Pologne"),
     (r"espagnol\w*|espagne", "Espagne"),
     (r"portugais\w*|portugal", "Portugal"),
@@ -333,7 +334,7 @@ class _Lecture:
                 if RE_PERTES.search(phrase):
                     for m in re.finditer(r"(" + _NOMBRE + r")\s+([\w-]+)(?=((?:\s+[\w-]+){0,4}))", phrase):
                         n, mot, suite = m.group(1), m.group(2), m.group(3)
-                        if re.fullmatch(r"1[0-9]{3}", n.replace(" ", "")) and int(n) > 1700:
+                        if re.fullmatch(r"1[0-9]{3}", n) and int(n) > 1700:  # « 1805 », pas « 1 450 »
                             continue  # une année
                         if (p := _peuples(mot)) and (camp := self.camp_de_peuple(p[0][1])):
                             texte_perte = f"{n} {'morts' if RE_MORTS.search(phrase) else 'pertes'}"
@@ -390,6 +391,83 @@ class _Lecture:
             autres = [c for c in self.camps if c is not camp]
             return self.victoire(autres[0]) if len(autres) == 1 else f"Défaite des {qui}"
         return self.victoire(camp)
+
+
+_N = r"(?:environ |près de |plus de |quelque )?(?P<n>" + _NOMBRE + r")"
+_CAT = (r"(?P<cat>(?:tués|morts|blessés|hors de combat)(?:,?\s*(?:ou|et)\s*(?:tués|morts|blessés|disparus))*"
+        r"|tués,? blessés(?:,? (?:ou|et) disparus)?)"
+        r"(?!,?\s*(?:blessés\s*)?(?:ou|et)\s*(?:faits\s*)?(?:prisonniers|capturés))")  # « tués ou prisonniers » : non
+_PEUPLE = r"(?P<peuple>[A-ZÉ]\w+)"
+# Formules sûres : le nombre est des pertes humaines, pas un effectif ni des prisonniers
+RE_PERTES_RECIT = [
+    re.compile(r"(?<!\d)(?<!\d )" + _N + r"\s+(?:hommes\s+|soldats\s+)?" + _CAT + r"\b"),          # « 1 200 tués et blessés »
+    re.compile(r"(?<!\d)(?<!\d )" + _N + r"\s+" + _PEUPLE + r"\s+(?:sont|furent|ont été|sont mis|auraient été)\s+"
+               r"(?:\w+\s+)?" + _CAT + r"\b"),                                                # « 700 Vendéens sont tués »
+    re.compile(r"\bperd(?:ent|it|irent|ent|aient|ait|u|ant)\s+(?:\w+\s+){0,3}?" + _N
+               + r"\s+(?:hommes|soldats|tués)(?!\s+(?:faits\s+)?prisonniers)\b", re.I),     # « perdent 700 hommes »
+    re.compile(r"\bpertes\s+(?:\w+\s+){0,2}(?:s'élèvent|s’élèvent|se montent|sont estimées|sont)\s+(?:à|de)\s+"
+               + _N + r"(?=\s*(?:hommes|soldats|tués|morts|victimes|[.,;]|$))", re.I),           # « les pertes françaises s'élèvent à 2 500 »
+]
+# Phrases où un chiffre ne dit pas les pertes de ceux qu'il nomme
+RE_PERTES_HORS = re.compile(r"inflig|massacr\w* (?:de|des) \d|au total, depuis|pendant (?:la|toute la) (?:guerre|campagne)"
+                            r"|maladies?|malades|épidémie|transport|évacu|hôpita|en ajoutant|y compris|au total", re.I)
+# Incises (« — dont trois Français — », parenthèses) et coupures entre propositions (« …, tandis que les Russes… »)
+RE_INCISE = re.compile(r"\s*(?:—[^—]*—|–[^–]*–|\([^)]*\))|,\s*dont [^,]*(?=,)")
+RE_PROPOSITION = re.compile(r";|,?\s+(?:alors que|tandis que|mais|celles? des?|contre)\s+", re.I)
+
+
+def _portee(cat):
+    """Ce que compte une catégorie de pertes : m(orts), b(lessés), d(isparus), p(risonniers)."""
+    out = set()
+    if re.search(r"tués|morts", cat):
+        out.add("m")
+    if re.search(r"blessés", cat):
+        out.add("b")
+    if re.search(r"disparus", cat):
+        out.add("d")
+    if "hors de combat" in cat:
+        out |= {"m", "b"}
+    if re.search(r"pertes", cat):
+        out |= {"m", "b", "d", "p"}
+    return out
+
+
+def pertes_du_texte(html, belligerants):
+    """Pertes citées dans le récit, pour des camps déjà connus (belligérants de l'infobox, un texte par camp).
+
+    -> ([textes de pertes du camp 1], [… du camp 2], …), phrases sources. Un camp dont aucun peuple n'est reconnu
+    reste vide.
+    """
+    lec = _Lecture(html)
+    lec.camps = [_Camp([p for _, p in _peuples(b or "")]) for b in belligerants]
+    if not any(c.peuples for c in lec.camps):
+        return [[] for _ in belligerants], []
+    for section, _, texte, liens in lec.blocs:
+        if SECTIONS_IGNOREES.search(section):
+            continue
+        for phrase, _ in _phrases(texte, liens):
+            if RE_PERTES_HORS.search(phrase):
+                continue
+            for prop in RE_PROPOSITION.split(RE_INCISE.sub("", phrase)):
+                for r in RE_PERTES_RECIT:
+                    for m in r.finditer(prop):
+                        # Camp : le peuple nommé juste après le nombre (« 700 Vendéens sont tués »), sinon le dernier
+                        # nommé avant dans la proposition
+                        apres = _peuples(m.groupdict().get("peuple") or "")
+                        avant = _peuples(prop[:m.start("n")])
+                        peuple = apres[0][1] if apres else avant[-1][1] if avant else None
+                        camp = lec.camp_de_peuple(peuple) if peuple else None
+                        if camp is None:
+                            continue
+                        cat = (m.groupdict().get("cat") or "pertes").lower()
+                        # Une seule estimation par camp : un chiffre n'est ajouté que s'il compte d'autres pertes
+                        # (« 80 morts » puis « 80 blessés » : oui ; « 500 tués et blessés » puis « 1 000 pertes » : non)
+                        n = m.group("n")
+                        if _portee(cat) & {x for t in camp.pertes for x in _portee(t)}:
+                            continue
+                        camp.pertes.append(f"{n} {cat}")
+                        lec.note("pertes", phrase)
+    return [c.pertes for c in lec.camps], lec.phrases_sources.get("pertes", [])
 
 
 def infobox_du_texte(html):

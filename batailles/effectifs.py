@@ -124,13 +124,26 @@ def camp_francais(bataille):
 SECTIONS = {"forces en présence": S.FORCES, "forces": S.FORCES, "pertes": S.PERTES}
 
 
+PERTES_HUMAINES = {C.MORTS, C.BLESSES, C.MORTS_BLESSES, C.PERTES}
+
+
 def remplir_effectifs(bataille):
-    """(Re)calcule les effectifs d'une bataille à partir du texte stocké (aucun appel réseau)."""
+    """(Re)calcule les effectifs d'une bataille à partir du texte stocké (aucun appel réseau).
+
+    Un camp sans morts ni blessés dans l'infobox reprend ceux lus dans le récit de l'article
+    (infobox["pertes_recit"], voir importation.pertes_du_recit), marqués à vérifier.
+    """
     lignes = []
+    recit = (bataille.infobox or {}).get("pertes_recit", {}).get("camps", {})
     for i, camp in enumerate(bataille.camps, 1):
         for cle, section in SECTIONS.items():
             for r in analyser(camp.get(cle, ""), section):
                 lignes.append(Effectif(bataille=bataille, camp=i, section=section, **r))
+        if not any(l.camp == i and l.section == S.PERTES and l.categorie in PERTES_HUMAINES for l in lignes):
+            for t in recit.get(str(i), []):
+                for r in analyser(t, S.PERTES):
+                    r.update(a_verifier=True, texte=f"Récit de l'article : {t}")
+                    lignes.append(Effectif(bataille=bataille, camp=i, section=S.PERTES, **r))
     with transaction.atomic():
         bataille.effectifs.all().delete()
         Effectif.objects.bulk_create(lignes)

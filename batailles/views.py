@@ -105,12 +105,15 @@ def bataille_detail(request, pk):
     bataille = get_object_or_404(Bataille.objects.select_related("guerre"), pk=pk)
     parts = bataille.participations.select_related("militaire").order_by("-role", "militaire__nom")
     camps = []
+    recit = (bataille.infobox or {}).get("pertes_recit", {})
     for i, camp in enumerate(bataille.camps, 1):
-        camps.append({"index": i, "infobox": camp, "participants": [p for p in parts if p.camp == i]})
+        camps.append({"index": i, "infobox": camp, "participants": [p for p in parts if p.camp == i],
+                      "pertes_recit": recit.get("camps", {}).get(str(i), [])})
     indetermines = [p for p in parts if p.camp is None]
     return render(request, "batailles/bataille_detail.html", {
         "bataille": bataille,
         "camps": camps,
+        "phrases_pertes": " ‖ ".join((bataille.infobox or {}).get("pertes_recit", {}).get("phrases", [])),
         "indetermines": indetermines,
         "traites": bataille.traites.order_by("date"),
         "points": [_point(bataille)] if bataille.a_coordonnees else [],

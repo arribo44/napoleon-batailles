@@ -295,12 +295,38 @@ def importer_bataille(titre, avec_wikidata=True, journal=print, guerre_qid=None,
             })
 
     from .effectifs import remplir_effectifs
+    if ib.get("source") != "texte":  # sans infobox, les pertes viennent déjà du texte
+        pertes_du_recit(bataille, html)
     rapport["effectifs"] = len(remplir_effectifs(bataille))
     rapport["bataille"] = bataille
     for groupe in ("commandants", "militaires"):
         for etat in rapport[groupe].values():
             etat.sort(key=lambda m: (m["camp"] or 99, m["nom"]))
     return rapport
+
+
+def pertes_du_recit(bataille, html, enregistrer=True):
+    """Morts et blessés cités dans le récit de l'article, pour les camps dont l'infobox n'en donne pas.
+
+    Stockés dans bataille.infobox["pertes_recit"] = {"camps": {"2": ["500 pertes"]}, "phrases": [...]}, que
+    effectifs.remplir_effectifs reprend (à vérifier). Renvoie ce dictionnaire (vide si rien trouvé).
+    """
+    from .effectifs import PERTES_HUMAINES, analyser
+    from .texte_bataille import pertes_du_texte
+    camps = bataille.camps or []
+    sans = [i for i, c in enumerate(camps, 1)
+            if not any(r["categorie"] in PERTES_HUMAINES for r in analyser(c.get("pertes", ""), "pertes"))]
+    res = {}
+    if sans and len(camps) >= 2:
+        pertes, phrases = pertes_du_texte(html, [c.get("belligérants", "") for c in camps])
+        par_camp = {str(i): pertes[i - 1] for i in sans if pertes[i - 1]}
+        if par_camp:
+            res = {"camps": par_camp, "phrases": phrases}
+    if enregistrer and (res or "pertes_recit" in (bataille.infobox or {})):
+        bataille.infobox = {**(bataille.infobox or {}), "pertes_recit": res} if res else \
+            {k: v for k, v in bataille.infobox.items() if k != "pertes_recit"}
+        bataille.save(update_fields=["infobox"])
+    return res
 
 
 def enregistrer_militaire(q, e, labels, garder_grades=False):

@@ -23,6 +23,7 @@
     <h3>Camp {{ c.index }} — {{ c.infobox.belligérants|default:"" }}</h3>
     <dl>
       {% for cle, val in c.infobox.items %}{% if cle != "belligérants" %}<dt>{{ cle|capfirst }}</dt><dd>{{ val }}</dd>{% endif %}{% endfor %}
+      {% if c.pertes_recit %}<dt>Pertes d'après le récit</dt><dd>{{ c.pertes_recit|join:", " }} <small class="sous" title="{{ phrases_pertes }}">✎ à vérifier</small></dd>{% endif %}
     </dl>
     <h4>Militaires référencés ({{ c.participants|length }})</h4>
     <p class="sous"><small>✎ : relié d'après le texte d'un article (survolez pour voir la phrase).</small></p>

@@ -965,3 +965,42 @@ class DateTexteTests(TestCase):
                "Été 1799": (None, None)}
         for texte, attendu in cas.items():
             self.assertEqual(_date_infobox({"Date": {"dates": [], "texte": texte}}), attendu, texte)
+
+
+class PertesDuRecitTests(TestCase):
+    """Morts et blessés lus dans le récit, pour les camps de l'infobox (texte_bataille.pertes_du_texte)."""
+
+    def lire(self, texte, camps=("République française", "Saint-Empire")):
+        from unittest import mock
+
+        from .texte_bataille import pertes_du_texte
+        with mock.patch.object(w, "titres_vers_qids", lambda titres: {}), \
+                mock.patch.object(w, "entites", lambda q, **k: {}):
+            return pertes_du_texte(f"<h2>Déroulement</h2><p>{texte}</p>", list(camps))[0]
+
+    def test_formules_retenues(self):
+        self.assertEqual(self.lire("Les Autrichiens perdent 700 hommes au cours de cette action, dont 400 sont faits "
+                                   "prisonniers."), [[], ["700 pertes"]])
+        self.assertEqual(self.lire("Les Autrichiens ne déplorent que 400 tués et blessés ; les pertes françaises "
+                                   "s'élèvent à 1 200 tués et blessés, auxquels s'ajoutent 800 prisonniers."),
+                         [["1 200 tués et blessés"], ["400 tués et blessés"]])
+        self.assertEqual(self.lire("Les pertes françaises s'élèvent à 2 500 hommes, alors que l'armée espagnole ne "
+                                   "déclare que 546 victimes.", ("République française", "Espagne")), [["2 500 pertes"], []])
+        self.assertEqual(self.lire("Selon le général républicain, 700 Vendéens sont « tués et massacrés ».",
+                                   ("République française", "Vendéens")), [[], []])  # guillemets : formule non sûre
+        self.assertEqual(self.lire("Les pertes britanniques sont de cinq morts — dont trois Français — et 32 blessés.",
+                                   ("République française", "Royaume de Grande-Bretagne")), [[], ["32 blessés"]])
+
+    def test_chiffres_ecartes(self):
+        for texte in ("Il laisse à Raguse les blessés et part avec 5 000 hommes.",                  # un effectif
+                      "Les Russes annoncent 600 hommes tués, blessés ou prisonniers.",              # avec les prisonniers
+                      "Les Français infligent 5 000 pertes au corps d'armée.",                     # pertes de l'autre camp
+                      "Les Autrichiens ont perdu 30 hommes par jour des suites des maladies.",     # hors combat
+                      "Les pertes autrichiennes s'élèvent à 2 officiers et 136 hommes de troupe.",  # pas un total
+                      "La 32 demi-brigade eut 131 blessés et 18 morts."):                          # camp non nommé
+            self.assertEqual(self.lire(texte), [[], []], texte)
+
+    def test_une_estimation_par_camp(self):
+        self.assertEqual(self.lire("Les Français ont perdu 500 tués et blessés. Un officier affirme que les Français "
+                                   "ont perdu 1 000 tués et blessés. La perte des Français fut de 80 morts."),
+                         [["500 tués et blessés"], []])

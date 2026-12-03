@@ -66,7 +66,8 @@ Tout est construit automatiquement : aucune donnée n'est saisie à la main. Cha
 | 8 | `extraire_effectifs` | Les chiffres des forces et des pertes, recalculés depuis les infobox déjà stockées, sans appel réseau. |
 | 9 | `localiser_batailles` | Une position pour les batailles sans coordonnées Wikidata : celle de la carte de l'infobox Wikipédia (ligne « Coordonnées »), sinon, approximative, celle du lieu de l'infobox ou du lieu Wikidata (P276), s'il est assez précis (ni pays, ni région, ni cours d'eau) et nommé dans la bataille. L'import le fait déjà pour les nouvelles batailles ; la carte les montre en pointillé. |
 | 10 | `verifier_couverture` | Contrôle : les batailles des listes de la Wikipédia anglaise (guerres de la Révolution et de l'Empire, Vendée, Haïti…) absentes de la base, avec ou sans article français ; détail dans `batch/listes/couverture-en.tsv`. Appels à travers le cache Wikimedia. |
-| 11 | `graphe_liens --construire` | Le graphe Réseau (Kùzu), copie de la base pour parcourir les liens entre personnes. |
+| 11 | `pertes_du_recit` | Morts et blessés lus dans le récit de l'article quand l'infobox n'en donne pas pour un camp, avec des formules sûres seulement (« 1 200 tués et blessés », « les Autrichiens perdent 700 hommes ») ; marqués à vérifier, la page de la bataille montre la phrase source. L'import le fait déjà pour les nouvelles batailles. |
+| 12 | `graphe_liens --construire` | Le graphe Réseau (Kùzu), copie de la base pour parcourir les liens entre personnes. |
 
 La commande **`batch`** enchaîne toutes ces étapes en traitements unitaires (une bataille, un militaire ou une guerre à la fois). Chaque traitement est journalisé avec son code retour dans `batch/journal.log`, et un arrêt reprend là où il s'était interrompu :
 
