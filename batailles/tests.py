@@ -30,6 +30,14 @@ class InfoboxTests(TestCase):
         self.assertEqual(w.date_de(ent, "P569").isoformat(), "1769-01-01")
 
 
+class CoordonneesInfoboxTests(TestCase):
+    def test_carte_infobox(self):
+        html = HTML.replace("</div>", '<table><tr><th>Coordonnées</th><td><a class="mw-kartographer-maplink" '
+                                      'data-lat="48.8347" data-lon="12.1397">48° 50′ nord</a></td></tr></table></div>')
+        self.assertEqual(w.parser_infobox(html)["coordonnees"], [48.8347, 12.1397])
+        self.assertNotIn("coordonnees", w.parser_infobox(HTML))
+
+
 class CampTests(TestCase):
     def test_france_equivalences(self):
         # Q142 (France) doit correspondre au belligérant « Premier Empire » (Q71084)

@@ -250,6 +250,7 @@ def parser_infobox(html):
       general : {libellé: {"texte", "liens", "dates"}}
       camps   : [{section: {"texte", "liens"}}, …]   (un élément par camp)
       image, legende, guerre_liens
+      coordonnees : [lat, lon] de la carte de l'infobox, s'il y en a une
     """
     soup = BeautifulSoup(html, "html.parser")
     box = soup.select_one("div.infobox_v3") or soup.select_one("div.infobox_v2, table.infobox_v2")
@@ -289,6 +290,14 @@ def parser_infobox(html):
                     camp = res["camps"][i].setdefault(cle, {"texte": "", "liens": []})
                     camp["texte"] = "\n".join(filter(None, [camp["texte"], _texte(td)]))
                     camp["liens"] += [l for l in _liens(td) if l not in camp["liens"]]
+
+    # Coordonnées de la carte de l'infobox (ligne « Coordonnées ») : utiles quand Wikidata n'en a pas
+    carte = box.select_one("a.mw-kartographer-maplink[data-lat][data-lon]")
+    if carte is not None:
+        try:
+            res["coordonnees"] = [float(carte["data-lat"]), float(carte["data-lon"])]
+        except ValueError:
+            pass
 
     # La guerre est soit une ligne « Guerre », soit le bandeau de navigation sous l'infobox
     if "Guerre" in res["general"]:

@@ -181,6 +181,8 @@ def importer_bataille(titre, avec_wikidata=True, journal=print, guerre_qid=None,
     lieu = ib["general"].get("Lieu", {}).get("texte", "")
     if not lieu and (q_lieu := (w.qids_de(eb, "P276") or [None])[0]):
         lieu = w.libelle(w.entites({q_lieu}, props="labels").get(q_lieu, {})) or ""
+    if lat is None and ib.get("coordonnees"):  # carte de l'infobox Wikipédia
+        lat, lon = ib["coordonnees"]
     approx = lat is None
     if approx:
         lat, lon = coordonnees_du_lieu(eb, titre, lieu, ib["general"].get("Lieu", {}).get("liens", []))
