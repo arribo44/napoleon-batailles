@@ -106,6 +106,7 @@ class Liaison:
             titres = {t for c in camps for t in c.get("belligérants", {}).get("liens", [])}
             qid_de = w.titres_vers_qids(titres) if titres else {}
             self._camps[b.pk] = [{qid_de[t] for t in c.get("belligérants", {}).get("liens", []) if t in qid_de}
+                                 | set(c.get("belligérants", {}).get("qids", []))  # infobox lue dans le texte
                                  for c in camps]
         return self._camps[b.pk]
 

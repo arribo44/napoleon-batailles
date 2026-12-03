@@ -51,13 +51,14 @@ def _a_pu_combattre(e, d, age_min=14):
 RE_PLURIEL = re.compile(r"^(Batailles|Combats|Sièges|Prises|Affaires|Journées)\b")
 
 
-def _infobox_vide(titre, qid):
-    """Infobox de repli pour un article qui n'en a pas : seulement si Wikidata dit qu'il s'agit d'une bataille
-    (pas d'une « journée » révolutionnaire) et que l'article n'en regroupe pas plusieurs (« Sièges de Huningue… »).
-    Camps, commandants et issue restent vides ; relier_batailles reliera les militaires cités dans l'article."""
+def _infobox_du_texte(titre, qid, html):
+    """Infobox de repli pour un article qui n'en a pas, lue dans son texte (texte_bataille) : seulement si
+    Wikidata dit qu'il s'agit d'une bataille (pas d'une « journée » révolutionnaire) et que l'article n'en
+    regroupe pas plusieurs (« Sièges de Huningue… »). relier_batailles reliera ensuite les autres militaires cités."""
     if RE_PLURIEL.match(titre) or not (w.Q_BATAILLES & set(w.qids_de(w.entites({qid})[qid], "P31"))):
         raise ValueError("Infobox introuvable")
-    return {"general": {}, "camps": [], "image": "", "legende": "", "guerre_liens": []}
+    from .texte_bataille import infobox_du_texte
+    return infobox_du_texte(html)
 
 
 def importer_bataille(titre, avec_wikidata=True, journal=print, guerre_qid=None, ajouter=True):
@@ -84,8 +85,9 @@ def importer_bataille(titre, avec_wikidata=True, journal=print, guerre_qid=None,
         ib = w.parser_infobox(html)
         journal(f"[{titre}] infobox lue ({len(ib['camps'])} camps) – {qid}")
     except ValueError:
-        ib = _infobox_vide(titre, qid)
-        journal(f"[{titre}] pas d'infobox : import d'après Wikidata seul (date, lieu, coordonnées) – {qid}")
+        ib = _infobox_du_texte(titre, qid, html)
+        journal(f"[{titre}] pas d'infobox : camps, commandants, forces, pertes et issue lus dans le texte "
+                f"({len(ib['camps'])} camps), date, lieu et coordonnées d'après Wikidata – {qid}")
 
     # --- Résolution des liens de l'infobox en QIDs
     liens = set(ib["guerre_liens"])
@@ -102,6 +104,7 @@ def importer_bataille(titre, avec_wikidata=True, journal=print, guerre_qid=None,
                 commandants.setdefault(qid_de[t], i)
         qids_par_camp.append(
             {qid_de[t] for t in camp.get(SECTION_BELLIGERANTS, {}).get("liens", []) if t in qid_de}
+            | set(camp.get(SECTION_BELLIGERANTS, {}).get("qids", []))  # infobox lue dans le texte
         )
 
     participants = w.participants_wikidata(qid) if avec_wikidata else []

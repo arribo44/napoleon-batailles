@@ -482,17 +482,67 @@ class InfoboxVideTests(TestCase):
     def test_repli(self):
         from unittest import mock
 
-        from .importation import _infobox_vide
+        from .importation import _infobox_du_texte
 
         def entite(*p31):
             return lambda qids: {"Q1": {"claims": {"P31": [{"mainsnak": {"snaktype": "value", "datavalue": {"value": {"id": q}}}} for q in p31]}}}
 
         with mock.patch.object(w, "entites", entite("Q178561")):
-            self.assertEqual(_infobox_vide("Bataille de la Göhrde", "Q1")["camps"], [])
+            self.assertEqual(_infobox_du_texte("Bataille de la Göhrde", "Q1", "<p>Texte.</p>")["camps"], [])
             with self.assertRaises(ValueError):  # article de synthèse sur plusieurs sièges
-                _infobox_vide("Sièges de Huningue", "Q1")
+                _infobox_du_texte("Sièges de Huningue", "Q1", "")
         with mock.patch.object(w, "entites", entite("Q1190554")), self.assertRaises(ValueError):
-            _infobox_vide("Journée des bricoles", "Q1")  # pas une bataille pour Wikidata
+            _infobox_du_texte("Journée des bricoles", "Q1", "")  # pas une bataille pour Wikidata
+
+
+class TexteBatailleTests(TestCase):
+    """Infobox lue dans le texte d'un article qui n'en a pas (texte_bataille)."""
+
+    PERSONNES = {"Charles François Dumouriez": ("Q1", "Q142"), "Alexandre Souvorov": ("Q2", "Q34266"),
+                 "Marc Nicolas Louis Pécheux": ("Q3", "Q142"), "Ludwig von Wallmoden": ("Q4", "Q27306"),
+                 "Louis-Nicolas Davout": ("Q5", "Q142")}
+
+    def lire(self, html):
+        from unittest import mock
+
+        from .texte_bataille import infobox_du_texte
+
+        def snak(q):
+            return {"mainsnak": {"snaktype": "value", "datavalue": {"value": {"id": q}}}}
+
+        qids = {t: q for t, (q, _) in self.PERSONNES.items()}
+        ents = {q: {"claims": {"P31": [snak("Q5")], "P27": [snak(nat)]}} for q, nat in self.PERSONNES.values()}
+        with mock.patch.object(w, "titres_vers_qids", lambda titres: {t: qids[t] for t in titres if t in qids}), \
+                mock.patch.object(w, "entites", lambda q, **k: {x: ents[x] for x in q if x in ents}):
+            ib = infobox_du_texte(html)
+        return ib["general"].get("Issue", {}).get("texte", ""), [{k: v["texte"] for k, v in c.items()} for c in ib["camps"]]
+
+    def test_phrase_opposition(self):
+        issue, camps = self.lire(
+            '<p>La bataille de Lanckorona a lieu le 23 mai 1771. Elle oppose 1 300 Polonais (avec 18 canons), commandés par '
+            'le lieutenant-colonel français <a href="/wiki/Charles_Fran%C3%A7ois_Dumouriez">Charles François Dumouriez</a> '
+            'et 4 000 Russes commandés par le général <a href="/wiki/Alexandre_Souvorov">Alexandre Souvorov</a>. '
+            'La formation polonaise est rapidement obligée de battre en retraite.</p>')
+        self.assertEqual(camps, [
+            {"belligérants": "Pologne", "commandants": "Charles François Dumouriez",
+             "forces en présence": "1 300 hommes\n18 canons"},
+            {"belligérants": "Russie", "commandants": "Alexandre Souvorov", "forces en présence": "4 000 hommes"}])
+        self.assertEqual(issue, "Victoire : Russie")
+
+    def test_recit_et_pertes(self):
+        issue, camps = self.lire(
+            '<p>Elle oppose un détachement français, commandé par le général '
+            '<a href="/wiki/Marc_Nicolas_Louis_P%C3%A9cheux">Marc Nicolas Louis Pécheux</a>, à un corps de la Sixième '
+            'Coalition. Elle se termine par la victoire des coalisés.</p>'
+            '<h2>Contexte</h2><p>La garnison de Hambourg, commandée par '
+            '<a href="/wiki/Louis-Nicolas_Davout">Louis-Nicolas Davout</a>, tient la ville.</p>'
+            '<h2>Bataille</h2><p>Il fait face à l\'armée de <a href="/wiki/Ludwig_von_Wallmoden">Ludwig von Wallmoden</a>. '
+            'Les Français forment le carré. Ils perdent 500 hommes tués ou blessés, tandis que les coalisés ont perdu '
+            '800 hommes.</p>')
+        self.assertEqual(issue, "Victoire : Coalition")
+        self.assertEqual(camps, [
+            {"belligérants": "France", "commandants": "Marc Nicolas Louis Pécheux", "pertes": "500 tués ou blessés"},
+            {"belligérants": "Coalition", "commandants": "Ludwig von Wallmoden", "pertes": "800 pertes"}])  # pas Davout
 
 
 class LiaisonTests(TestCase):

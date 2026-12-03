@@ -56,7 +56,7 @@ Tout est construit automatiquement : aucune donnée n'est saisie à la main. Cha
 
 | Ordre | Commande | Ce qu'elle apporte |
 |---|---|---|
-| 1 | `importer_batailles` | Les batailles : infobox Wikipédia (date, lieu, issue, belligérants, forces, pertes, image), coordonnées et guerre, courte description, commandants et participants Wikidata avec leur fiche. `--guerre <QID>` rattache la bataille à une guerre choisie. Un article sans infobox n'est importé que si Wikidata le classe comme bataille ou siège : date, lieu et coordonnées viennent alors de Wikidata, et les militaires de l'étape suivante. |
+| 1 | `importer_batailles` | Les batailles : infobox Wikipédia (date, lieu, issue, belligérants, forces, pertes, image), coordonnées et guerre, courte description, commandants et participants Wikidata avec leur fiche. `--guerre <QID>` rattache la bataille à une guerre choisie. Un article sans infobox n'est importé que si Wikidata le classe comme bataille ou siège : `texte_bataille.py` lit alors dans son texte les camps (« Elle oppose X à Y », sous-sections d'un ordre de bataille), les commandants, les forces, les pertes et l'issue ; date, lieu et coordonnées viennent de Wikidata. La fiche de la bataille le signale. |
 | 2 | `completer_resumes` | La courte description des batailles importées avant que l'import la prenne en charge. |
 | 3 | `relier_batailles` | Les militaires cités dans le récit des batailles et dans leurs « ordres de bataille », et les batailles citées dans l'article de chaque militaire. L'infobox ne nomme que les chefs, et Wikidata est incomplet. |
 | 4 | `importer_militaires` | Des militaires choisis hors bataille, par exemple les 26 maréchaux d'Empire. |

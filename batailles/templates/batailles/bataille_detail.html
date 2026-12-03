@@ -15,6 +15,7 @@
 <div id="carte" class="carte" data-points="points" style="height:320px; clear:both"></div>
 
 <h2>Forces en présence</h2>
+{% if bataille.infobox.source == "texte" %}<p class="sous">L'article Wikipédia n'a pas d'infobox : camps, commandants, forces, pertes et issue sont lus dans son texte, à vérifier.</p>{% endif %}
 <div class="camps">
 {% for c in camps %}
   <div class="camp">
