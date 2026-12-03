@@ -448,6 +448,18 @@ def sparql(requete):
     return data
 
 
+def api_cache(url, params):
+    """Réponse JSON d'un appel à une API MediaWiki (autre que les fonctions ci-dessus : Wikipédia anglaise…),
+    à travers le cache permanent (table « requetes », clé = adresse et paramètres triés)."""
+    from urllib.parse import urlencode
+    cle = url + "?" + urlencode(sorted(params.items()))
+    data = cache.lire_un("requetes", cle)
+    if data is None:
+        data = _get(url, params)
+        cache.ecrire("requetes", {cle: data})
+    return data
+
+
 def participants_wikidata(qid_bataille):
     """QIDs des humains dont la propriété P607 (conflit) pointe vers la bataille."""
     requete = f"SELECT DISTINCT ?p WHERE {{ ?p wdt:P607 wd:{qid_bataille} ; wdt:P31 wd:Q5 . }}"

@@ -65,7 +65,8 @@ Tout est construit automatiquement : aucune donnée n'est saisie à la main. Cha
 | 7 | `completer_fiches` | Le type de décès, la descendance et les liens de parenté et professionnels. |
 | 8 | `extraire_effectifs` | Les chiffres des forces et des pertes, recalculés depuis les infobox déjà stockées, sans appel réseau. |
 | 9 | `localiser_batailles` | Une position pour les batailles sans coordonnées Wikidata : celle de la carte de l'infobox Wikipédia (ligne « Coordonnées »), sinon, approximative, celle du lieu de l'infobox ou du lieu Wikidata (P276), s'il est assez précis (ni pays, ni région, ni cours d'eau) et nommé dans la bataille. L'import le fait déjà pour les nouvelles batailles ; la carte les montre en pointillé. |
-| 10 | `graphe_liens --construire` | Le graphe Réseau (Kùzu), copie de la base pour parcourir les liens entre personnes. |
+| 10 | `verifier_couverture` | Contrôle : les batailles des listes de la Wikipédia anglaise (guerres de la Révolution et de l'Empire, Vendée, Haïti…) absentes de la base, avec ou sans article français ; détail dans `batch/listes/couverture-en.tsv`. Appels à travers le cache Wikimedia. |
+| 11 | `graphe_liens --construire` | Le graphe Réseau (Kùzu), copie de la base pour parcourir les liens entre personnes. |
 
 La commande **`batch`** enchaîne toutes ces étapes en traitements unitaires (une bataille, un militaire ou une guerre à la fois). Chaque traitement est journalisé avec son code retour dans `batch/journal.log`, et un arrêt reprend là où il s'était interrompu :
 
