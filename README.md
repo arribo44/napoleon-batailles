@@ -115,6 +115,28 @@ Les sections qui suivent « Démarrage » détaillent le fonctionnement de chaqu
 
 ## Démarrage
 
+### Avec les données déjà construites (le plus rapide)
+
+La base complète (batailles, militaires, chronologies, traités, chiffres et corrections) est publiée avec chaque version du dépôt, dans la page [Releases](https://github.com/arribo44/napoleon-batailles/releases). Elle évite de lancer la chaîne d'import, qui interroge Wikipédia et Wikidata pendant de longues heures.
+
+```bash
+git clone https://github.com/arribo44/napoleon-batailles.git && cd napoleon-batailles
+python3 -m venv .venv && source .venv/bin/activate
+pip install -r requirements.txt
+curl -L -o db.sqlite3.gz https://github.com/arribo44/napoleon-batailles/releases/latest/download/db.sqlite3.gz
+gunzip db.sqlite3.gz                           # donne db.sqlite3, la base du site
+python manage.py migrate                       # ne fait rien si le code et la base sont de la même version
+python manage.py graphe_liens --construire     # graphe de la page Réseau, en quelques minutes
+python manage.py createsuperuser               # la base publiée ne contient aucun compte
+python manage.py runserver                     # http://127.0.0.1:8000/
+```
+
+Le fichier `db.sqlite3.gz.sha256` de la même version permet de vérifier le téléchargement (`sha256sum -c db.sqlite3.gz.sha256`).
+
+Les images ne sont pas dans la base. Le site affiche alors directement celles de Wikimedia Commons. Pour les servir depuis votre machine (plus rapide, et sans dépendre de Commons), copiez-les une fois avec `python manage.py images_locales`. Le site prend chaque copie locale dès qu'elle existe.
+
+### En construisant la base soi-même
+
 ```bash
 python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
@@ -128,7 +150,7 @@ python manage.py runserver                     # http://127.0.0.1:8000/
 
 Relancer un import met à jour les données existantes (clé : identifiant Wikidata).
 
-La base (`db.sqlite3`) n'est pas dans le dépôt : elle se construit avec les commandes ci-dessus, ou en entier avec `python manage.py batch`. En développement, la clé secrète Django est générée au premier lancement dans `.secret_key` (exclu de git) ; en production, elle se passe par la variable `DJANGO_SECRET_KEY` (voir [DEPLOY.md](DEPLOY.md)).
+La base (`db.sqlite3`) n'est pas versionnée dans git : elle se télécharge (voir plus haut) ou se construit avec les commandes ci-dessus, ou en entier avec `python manage.py batch`. En développement, la clé secrète Django est générée au premier lancement dans `.secret_key` (exclu de git) ; en production, elle se passe par la variable `DJANGO_SECRET_KEY` (voir [DEPLOY.md](DEPLOY.md)).
 
 ## Traités
 

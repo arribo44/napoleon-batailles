@@ -1,5 +1,6 @@
 import hashlib
 import re
+from pathlib import Path
 
 from django.conf import settings
 from django.core.validators import FileExtensionValidator
@@ -18,6 +19,11 @@ def chemin_image_commons(url):
     return f"commons/{hashlib.md5(url.split('?')[0].encode()).hexdigest()[:2]}/{nom_image_commons(url)}"
 
 
+def _fichier_media(chemin):
+    """Vrai si le fichier existe dans media/."""
+    return (Path(settings.MEDIA_ROOT) / chemin).is_file()
+
+
 class ImageCommons(models.Model):
     """Image Wikimedia Commons (image_url) et sa copie locale dans media/ (commande images_locales)."""
 
@@ -30,8 +36,12 @@ class ImageCommons(models.Model):
 
     @property
     def image(self):
-        """Copie locale si elle correspond à l'image actuelle, sinon l'image Wikimedia."""
-        if self.image_locale and self.image_url and self.image_locale == chemin_image_commons(self.image_url):
+        """Copie locale si elle correspond à l'image actuelle et existe, sinon l'image Wikimedia.
+
+        Une base installée sans le dossier media/ (base publiée sur GitHub) affiche ainsi les images de Commons.
+        """
+        if (self.image_locale and self.image_url and self.image_locale == chemin_image_commons(self.image_url)
+                and _fichier_media(self.image_locale)):
             return "/" + settings.MEDIA_URL.lstrip("/") + self.image_locale
         return self.image_url
 
@@ -229,7 +239,7 @@ class Militaire(ImageCommons):
     @property
     def portrait_url(self):
         """Portrait local s'il y en a un, sinon l'image Wikimedia Commons."""
-        return self.portrait.url if self.portrait else self.image
+        return self.portrait.url if self.portrait and _fichier_media(self.portrait.name) else self.image
 
     @staticmethod
     def categorie_depuis(grades, est_souverain=False):

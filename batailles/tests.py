@@ -1020,10 +1020,18 @@ class ImageLocaleTests(TestCase):
         m = Militaire(nom="Wellesley", wikidata_id="Q1", image_url=url)
         self.assertEqual(m.portrait_url, url)  # pas encore copiée
         m.image_locale = chemin_image_commons(url)
-        self.assertTrue(m.portrait_url.startswith("/media/commons/"))
-        self.assertTrue(m.portrait_url.endswith("/500px-Sir_Arthur_Wellesley,_1st_Duke.jpg"))
-        m.image_url = url.replace("500px", "330px")  # image changée par un import : l'ancienne copie n'est plus servie
-        self.assertEqual(m.portrait_url, m.image_url)
+        import tempfile
+        from pathlib import Path
+        from django.test import override_settings
+        with tempfile.TemporaryDirectory() as media, override_settings(MEDIA_ROOT=media):
+            self.assertEqual(m.portrait_url, url)  # fichier local absent : image de Commons
+            fichier = Path(media) / m.image_locale
+            fichier.parent.mkdir(parents=True)
+            fichier.write_bytes(b"jpg")
+            self.assertTrue(m.portrait_url.startswith("/media/commons/"))
+            self.assertTrue(m.portrait_url.endswith("/500px-Sir_Arthur_Wellesley,_1st_Duke.jpg"))
+            m.image_url = url.replace("500px", "330px")  # image changée par un import : l'ancienne copie n'est plus servie
+            self.assertEqual(m.portrait_url, m.image_url)
 
 
 class DistinctionsTests(TestCase):
@@ -1312,3 +1320,15 @@ class CorrectionsTexteTests(TestCase):
             self.assertEqual([e["titre"] for e in appliquer_corrections(evts, "Q1")], ["Autre phrase"])
             self.assertTrue(phrase_retiree("Q1", "Jacques Vial, né à Antibes le 9 août 1774"))
             self.assertFalse(phrase_retiree("Q2", "Jacques Vial, né à Antibes le 9 août 1774"))
+
+
+class ImagesAbsentesTests(TestCase):
+    def test_image_commons_si_copie_locale_absente(self):
+        from django.test import override_settings
+        from .models import chemin_image_commons
+        url = "https://upload.wikimedia.org/wikipedia/commons/thumb/a/ab/Ney.jpg/400px-Ney.jpg"
+        m = Militaire.objects.create(nom="Ney", wikidata_id="Q1", wikipedia_titre="Ney", image_url=url,
+                                     image_locale=chemin_image_commons(url))
+        with override_settings(MEDIA_ROOT="/inexistant"):
+            self.assertEqual(m.image, url)
+            self.assertEqual(m.portrait_url, url)
