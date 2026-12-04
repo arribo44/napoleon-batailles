@@ -1,12 +1,12 @@
 {% extends "batailles/base.html" %}
-{% load guerres %}
+{% load guerres dates %}
 {% block titre %}{{ bataille.nom }}{% endblock %}
 {% block contenu %}
 {% if bataille.image %}<figure class="image-bataille"><img src="{{ bataille.image }}" alt="{{ bataille.nom }}"><figcaption>{{ bataille.legende_image }}</figcaption></figure>{% endif %}
 <h1>{{ bataille.nom }}</h1>
 {% if bataille.resume %}<p class="resume-bataille">{{ bataille.resume }} <small><a href="{{ bataille.wikipedia_url }}">Wikipédia</a></small></p>{% endif %}
 <table style="width:auto">
-  <tr><th>Date</th><td>{{ bataille.date_debut|date:"j F Y" }}{% if bataille.date_fin and bataille.date_fin != bataille.date_debut %} – {{ bataille.date_fin|date:"j F Y" }}{% endif %}</td></tr>
+  <tr><th>Date</th><td>{{ bataille|date_debut }}{% if bataille.date_fin and bataille.date_fin != bataille.date_debut %} – {{ bataille.date_fin|date:"j F Y" }}{% endif %}</td></tr>
   <tr><th>Guerre</th><td>{% if bataille.guerre %}{% pastille bataille.guerre %}{{ bataille.guerre }}{% else %}—{% endif %}</td></tr>
   <tr><th>Lieu</th><td>{{ bataille.lieu }}</td></tr>
   <tr><th>Issue</th><td>{{ bataille.issue|linebreaksbr }}</td></tr>

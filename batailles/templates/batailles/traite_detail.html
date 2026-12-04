@@ -1,4 +1,5 @@
 {% extends "batailles/base.html" %}
+{% load dates %}
 {% block titre %}{{ traite.nom }}{% endblock %}
 {% block contenu %}
 {% if traite.image %}<figure class="image-bataille"><img src="{{ traite.image }}" alt="{{ traite.nom }}"></figure>{% endif %}
@@ -24,7 +25,7 @@
 
 {% if batailles %}
 <h2>Batailles liées</h2>
-<ul>{% for b in batailles %}<li><a href="{{ b.get_absolute_url }}">{{ b.nom }}</a> ({{ b.date_debut|date:"j F Y" }})</li>{% endfor %}</ul>
+<ul>{% for b in batailles %}<li><a href="{{ b.get_absolute_url }}">{{ b.nom }}</a> ({{ b|date_debut }})</li>{% endfor %}</ul>
 {% endif %}
 
 {% if autres %}

@@ -2,13 +2,17 @@ import re
 from datetime import datetime
 
 from django.db.models import Count, F, Min, Q
-from django.shortcuts import get_object_or_404, render
+from django.contrib.admin.views.decorators import staff_member_required
+from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
 
 from .couleurs import couleur_guerre
+from .nationalites import pays_de
+from .noms import cle_tri, simplifier
 from .models import Bataille, Guerre, LienPersonne, LieuMilitaire, Militaire, Participation, Personne, Relation, Traite
 
 
-# L'accueil et les statistiques portent sur les guerres de la Révolution et de l'Empire : les batailles d'avant 1792
+# La liste des batailles et les statistiques portent sur les guerres de la Révolution et de l'Empire : les batailles d'avant 1792
 # (carrière ancienne des vétérans : guerre de Sept Ans, d'indépendance américaine…) n'y entrent pas.
 ANNEE_DEBUT_STATS = 1792
 
@@ -26,6 +30,22 @@ def _point(b, **extra):
 
 
 def accueil(request):
+    """Page d'accueil : présentation du site, de ses fiches, du réseau et des statistiques."""
+    # Anciens liens vers la liste des batailles filtrée (/?guerre=…) : redirigés vers la liste
+    if "guerre" in request.GET:
+        return redirect(f"{reverse('batailles')}?{request.GET.urlencode()}")
+    SOUV, MAR = Militaire.Categorie.SOUVERAIN, Militaire.Categorie.MARECHAL
+    return render(request, "batailles/accueil.html", {
+        "nb_batailles": Bataille.objects.exclude(date_debut__year__lt=ANNEE_DEBUT_STATS).count(),
+        "nb_traites": Traite.objects.count(),
+        "nb_militaires": Militaire.objects.exclude(categorie=SOUV).count(),
+        "nb_marechaux": Militaire.objects.filter(categorie=MAR).count(),
+        "nb_souverains": Militaire.objects.filter(categorie=SOUV).count(),
+        "nb_guerres": Guerre.objects.filter(batailles__date_debut__year__gte=ANNEE_DEBUT_STATS).distinct().count(),
+    })
+
+
+def liste_batailles(request):
     # Ordre chronologique explicite : Django ignore Meta.ordering dans les requêtes avec agrégat (Count)
     batailles = (Bataille.objects.select_related("guerre").annotate(nb=Count("participations"))
                  .order_by(F("date_debut").asc(nulls_last=True), "nom"))
@@ -43,13 +63,23 @@ def accueil(request):
             batailles = batailles.filter(guerre_id=int(guerre))
         else:
             guerre = ""
+    # Recherche dans le nom et le lieu, sans tenir compte des accents ni des majuscules (« eylau », « Lutzen »),
+    # parmi les batailles de la guerre choisie ; propositions de complétion : leurs noms
+    batailles = list(batailles)
+    suggestions = sorted({b.nom for b in batailles}, key=simplifier)
+    q = request.GET.get("q", "").strip()
+    if q:
+        cherche = simplifier(q)
+        batailles = [b for b in batailles if cherche in simplifier(b.nom) or cherche in simplifier(b.lieu)]
     # Guerres du menu, dans l'ordre chronologique de leur première bataille
     guerres = _guerres_filtre(depuis=ANNEE_DEBUT_STATS)
     points = [_point(b, nb=b.nb, guerre=str(b.guerre or ""), **couleur_guerre(b.guerre))
               for b in batailles if b.a_coordonnees]
-    return render(request, "batailles/accueil.html", {
+    return render(request, "batailles/batailles.html", {
         "batailles": batailles,
         "points": points,
+        "q": q,
+        "suggestions": suggestions,
         "nb_militaires": Militaire.objects.count(),
         "guerres": guerres,
         "guerre": guerre,
@@ -66,13 +96,16 @@ def _date_traite(t):
 
 def _point_traite(t):
     return {"nom": t.nom, "url": t.get_absolute_url(), "lat": t.latitude, "lon": t.longitude,
-            "date": _date_traite(t), "role": t.type_traite}
+            "date": _date_traite(t), "role": t.type_traite,
+            "guerre": str(t.guerre or ""), **couleur_guerre(t.guerre)}
 
 
 def traites(request):
     """Traités, paix, armistices et conventions, par guerre, dans l'ordre chronologique."""
     tous = list(Traite.objects.select_related("guerre").prefetch_related("batailles")
                 .order_by(F("date").asc(nulls_last=True), "nom"))
+    # Propositions de complétion : noms, lieux et types d'actes
+    suggestions = sorted({v for t in tous for v in (t.nom, t.lieu, t.type_traite) if v})
     q = request.GET.get("q", "").strip().lower()
     if q:
         tous = [t for t in tous if q in t.nom.lower() or q in t.lieu.lower() or q in t.type_traite.lower()]
@@ -82,7 +115,7 @@ def traites(request):
     groupes = sorted(guerres.items(), key=lambda g: min((t.date for t in g[1] if t.date), default=datetime.max.date()))
     return render(request, "batailles/traites.html", {
         "groupes": [{"guerre": g, "traites": ts} for g, ts in groupes],
-        "nb": len(tous), "q": q,
+        "nb": len(tous), "q": q, "suggestions": suggestions,
         "points": [_point_traite(t) for t in tous if t.a_coordonnees],
         "guerres_sans": Guerre.objects.filter(traites__isnull=True),
     })
@@ -120,27 +153,70 @@ def bataille_detail(request, pk):
     })
 
 
-def militaires(request, souverains=False):
-    """Liste des militaires, ou des souverains (catégorie à part) si souverains=True."""
+SANS_NATIONALITE = "aucune"
+
+
+def militaires(request, page="militaires"):
+    """Liste des militaires, des maréchaux d'Empire ou des souverains (page = "militaires", "marechaux", "souverains").
+
+    Militaires et maréchaux sont rangés par nom de famille puis prénom ; les souverains par nombre de batailles.
+    Le filtre de catégorie (sans les maréchaux, qui ont leur page) et celui de nationalité sont propres à la page
+    Militaires.
+    """
+    C = Militaire.Categorie
+    # Ancien lien du menu « Maréchaux » (/militaires/?categorie=marechal) : redirigé vers leur page
+    if page == "militaires" and request.GET.get("categorie") == C.MARECHAL:
+        return redirect("marechaux")
     qs = Militaire.objects.annotate(nb=Count("participations"))
-    SOUV = Militaire.Categorie.SOUVERAIN
-    categorie = request.GET.get("categorie", "")
+    categorie = nationalite = ""
     q = request.GET.get("q", "").strip()
-    if souverains:
-        qs = qs.filter(categorie=SOUV)
-        categorie = ""
+    nationalites = []
+    if page == "souverains":
+        qs = qs.filter(categorie=C.SOUVERAIN)
+    elif page == "marechaux":
+        qs = qs.filter(categorie=C.MARECHAL)
     else:
-        qs = qs.exclude(categorie=SOUV)
-        if categorie:
+        qs = qs.exclude(categorie=C.SOUVERAIN)
+        categorie = request.GET.get("categorie", "")
+        if categorie in (C.GENERAL, C.AUTRE):
             qs = qs.filter(categorie=categorie)
+        else:
+            categorie = ""
+        # Nationalités Wikidata regroupées par pays actuel (une personne peut en avoir plusieurs) :
+        # menu avec effectifs, dans la catégorie choisie
+        pays_par_pk = {pk: pays_de(liste) for pk, liste in qs.values_list("pk", "nationalites")}
+        compte = {}
+        for liste in pays_par_pk.values():
+            for n in liste or [SANS_NATIONALITE]:
+                compte[n] = compte.get(n, 0) + 1
+        nationalites = sorted(((n, nb) for n, nb in compte.items() if n != SANS_NATIONALITE), key=lambda x: simplifier(x[0]))
+        nb_sans_nationalite = compte.get(SANS_NATIONALITE, 0)
+        nationalite = request.GET.get("nationalite", "")
+        if nationalite in compte:
+            garder = [pk for pk, liste in pays_par_pk.items()
+                      if (nationalite in liste if nationalite != SANS_NATIONALITE else not liste)]
+            qs = qs.filter(pk__in=garder)
+        else:
+            nationalite = ""
+    # Propositions de complétion : les noms de la liste affichée, avant le filtre texte
+    suggestions = sorted(set(qs.values_list("nom", flat=True)), key=cle_tri)
     if q:
         qs = qs.filter(Q(nom__icontains=q) | Q(description__icontains=q))
+    if page == "souverains":
+        liste = list(qs.order_by("-nb", "nom"))
+    else:
+        liste = sorted(qs, key=lambda m: cle_tri(m.nom))
     return render(request, "batailles/militaires.html", {
-        "titre": "Souverains" if souverains else "Militaires",
-        "souverains": souverains,
-        "militaires": qs.order_by("-nb", "nom"),
-        "categories": [c for c in Militaire.Categorie.choices if c[0] != SOUV],
+        "suggestions": suggestions,
+        "titre": {"souverains": "Souverains", "marechaux": "Maréchaux d'Empire"}.get(page, "Militaires"),
+        "page": page,
+        "militaires": liste,
+        "categories": [(C.GENERAL, C.GENERAL.label), (C.AUTRE, C.AUTRE.label)],
         "categorie": categorie,
+        "nationalites": nationalites,  # [(pays, effectif)]
+        "nb_sans_nationalite": nb_sans_nationalite if page == "militaires" else 0,
+        "sans_nationalite": SANS_NATIONALITE,
+        "nationalite": nationalite,
         "q": q,
     })
 
@@ -541,3 +617,21 @@ def reseau(request):
         contexte["nb_personnes"] = sum(len(n["personnes"]) for n in contexte["niveaux"])
         contexte["nb_batailles"] = sum(len(n["batailles"]) for n in contexte["niveaux"])
     return render(request, "batailles/reseau.html", contexte)
+
+
+@staff_member_required
+def controle(request):
+    """Rapport des incohérences des fiches (batailles/coherence.py), avec liens vers les fiches et l'admin."""
+    from .coherence import verifier
+
+    controles = verifier()
+    groupes = {}
+    for c in controles:
+        groupes.setdefault(c.groupe, []).append(c)
+    a_traiter = sum(len(c.cas) for c in controles if not c.souvent_normal)
+    return render(request, "batailles/controle.html", {
+        "groupes": [{"nom": g, "controles": cs, "nb": sum(len(c.cas) for c in cs)} for g, cs in groupes.items()],
+        "total": sum(len(c.cas) for c in controles),
+        "a_traiter": a_traiter,
+        "verifies": [(c, cas) for c in controles for cas in c.verifies],
+    })

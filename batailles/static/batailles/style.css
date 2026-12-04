@@ -1,9 +1,9 @@
 :root { --bleu: #1f3a68; --rouge: #8b1a1a; --or: #b8933b; --fond: #f7f4ec; --texte: #222; --gris: #6b6b6b; }
 * { box-sizing: border-box; }
 body { margin: 0; font-family: Georgia, "Times New Roman", serif; background: var(--fond); color: var(--texte); line-height: 1.5; }
-header { background: var(--bleu); color: #fff; padding: .8rem 2rem; display: flex; gap: 2rem; align-items: center; border-bottom: 4px solid var(--or); }
+header { background: var(--bleu); color: #fff; padding: .8rem 2rem; display: flex; flex-wrap: wrap; gap: .4rem 2rem; align-items: center; border-bottom: 4px solid var(--or); }
 header a { color: #fff; text-decoration: none; }
-header .titre { font-size: 1.3rem; font-weight: bold; letter-spacing: .03em; }
+header .titre { font-size: 1.3rem; font-weight: bold; letter-spacing: .03em; line-height: 1.25; }
 main { max-width: 1200px; margin: 0 auto; padding: 1.5rem 2rem 3rem; }
 a { color: var(--bleu); }
 h1 { margin: .2rem 0 1rem; } h2 { border-bottom: 1px solid #d8d0bb; padding-bottom: .2rem; margin-top: 2rem; }
@@ -229,8 +229,10 @@ td.guerre { white-space: nowrap; }
 .legende-carte .pastille.approx { background: #fff; border: 1.5px dashed #222; box-sizing: border-box; }
 .leaflet-marker-icon > .num { width: 100%; height: 100%; box-sizing: border-box; line-height: 22px; }
 /* Statistiques : onglets Batailles / Militaires, grandes parties, dynasties */
-.onglets { font: 15px sans-serif; margin: -.4rem 0 .6rem; }
-.onglets b { color: var(--text-primary); }
+.onglets { display: flex; flex-wrap: wrap; gap: .3rem; font: 15px sans-serif; margin: 0 0 1.2rem; padding: 0 .4rem; border-bottom: 3px solid var(--bleu); }
+.onglets a { padding: .5rem 1.1rem; margin-bottom: -1px; border: 1px solid #d8d0bb; border-bottom: none; border-radius: 6px 6px 0 0; background: #ece5d2; color: var(--bleu); text-decoration: none; }
+.onglets a:hover { background: #fff; }
+.onglets a[aria-current="page"] { background: var(--bleu); border-color: var(--bleu); color: #fff; font-weight: bold; cursor: default; }
 h2.partie { margin-top: 2.2rem; }
 .familles ul { columns: 2 380px; padding-left: 1.1rem; margin: .4rem 0; }
 .familles li { break-inside: avoid; margin-bottom: .35rem; font-size: 14px; }
@@ -271,3 +273,43 @@ h2.partie { margin-top: 2.2rem; }
 .arc-nom:hover, .arc-nom:focus-visible { outline: 2px solid var(--or); }
 .cle-arc { display: inline-block; width: 12px; height: 12px; border-radius: 2px; vertical-align: -1px; }
 .cle-arc.base { background: var(--serie-france); } .cle-arc.autre { background: #fbf8f0; border: 1px solid #ccc; }
+
+/* Bouton « remonter en haut » (remonter.js) */
+.remonter { position: fixed; right: 1.2rem; bottom: 1.2rem; z-index: 1100; width: 44px; height: 44px; border-radius: 50%; border: 2px solid var(--or); background: var(--bleu); color: #fff; cursor: pointer; display: flex; align-items: center; justify-content: center; box-shadow: 0 2px 6px #0004; opacity: 0; visibility: hidden; transform: translateY(8px); transition: opacity .2s, transform .2s, visibility .2s; }
+.remonter.visible { opacity: .9; visibility: visible; transform: none; }
+.remonter:hover, .remonter:focus-visible { opacity: 1; background: #2a4d88; }
+@media print { .remonter { display: none; } }
+
+/* Page d'accueil : présentation, rubriques des fiches et des statistiques */
+.page-accueil .intro { background: #fff; border: 1px solid #ddd5bf; border-left: 5px solid var(--or); border-radius: 4px; padding: 1.2rem 1.6rem; margin-bottom: 1rem; }
+.page-accueil .intro h1 { color: var(--bleu); margin-top: 0; }
+.page-accueil .chapeau { font-size: 1.1rem; margin: 0; }
+.rubriques { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 1rem; }
+.rubrique { display: block; position: relative; background: #fff; border: 1px solid #ddd5bf; border-top: 4px solid var(--bleu); border-radius: 4px; padding: .9rem 1.1rem; color: inherit; text-decoration: none; transition: box-shadow .15s, transform .15s; }
+.rubrique:hover, .rubrique:focus-visible { box-shadow: 0 3px 10px #0002; transform: translateY(-2px); }
+.rubrique h3 { margin: 0 0 .4rem; color: var(--bleu); }
+.rubrique p, .rubrique ul { margin: 0; font-size: .95rem; }
+.rubrique ul { padding-left: 1.1rem; } .rubrique li { margin-bottom: .2rem; }
+.rubrique-nb { float: right; font: bold 1.5rem sans-serif; color: var(--or); }
+.bloc-accueil { background: #fff; border: 1px solid #ddd5bf; border-radius: 4px; padding: .9rem 1.2rem; }
+.bloc-accueil p { margin: .3rem 0; }
+.bouton-accueil { display: inline-block; background: var(--bleu); color: #fff; padding: .4rem 1rem; border-radius: 4px; text-decoration: none; font: 15px sans-serif; }
+.bouton-accueil:hover { background: #2a4d88; }
+.source-accueil { margin-top: 2rem; }
+
+/* Rapport des incohérences (/controle/) */
+.controle-resume { display: flex; gap: 1rem; margin: 1rem 0; }
+.controle-chiffre { background: #fff; border: 1px solid #ddd5bf; border-left: 5px solid var(--rouge); border-radius: 4px; padding: .6rem 1.1rem; font: 15px sans-serif; color: var(--gris); }
+.controle-chiffre b { display: block; font-size: 2rem; color: var(--rouge); }
+.controle-chiffre.secondaire { border-left-color: var(--gris); } .controle-chiffre.secondaire b { color: var(--texte); }
+.controle-sommaire td.nb, .controle-sommaire th.nb { text-align: right; width: 4rem; }
+.controle-sommaire tr.vide td:not([rowspan]) { color: var(--gris); }
+.controle-sommaire td[rowspan] { font-weight: bold; color: var(--bleu); background: #faf8f2; }
+.controle { background: #fff; border: 1px solid #ddd5bf; border-radius: 4px; padding: .4rem 1.1rem .6rem; margin-bottom: 1rem; scroll-margin-top: 1rem; }
+.controle h3 { margin: .4rem 0; color: var(--bleu); font-size: 1.05rem; }
+.controle h3 small { color: var(--gris); font-weight: normal; }
+.controle ul { margin: 0; padding-left: 1.2rem; }
+.controle li { margin: .25rem 0; font-size: .95rem; }
+.lien-controle { display: inline-block; font: 12px sans-serif; padding: 0 7px; margin-left: 5px; border-radius: 10px; background: var(--bleu); color: #fff; text-decoration: none; }
+.lien-controle.admin { background: #e6e0cf; color: #444; }
+.lien-controle:hover { opacity: .85; }

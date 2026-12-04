@@ -1,15 +1,17 @@
 {% extends "batailles/base.html" %}
+{% load guerres %}
 {% block titre %}Traités{% endblock %}
 {% block contenu %}
 <h1>Traités</h1>
 <p class="sous">Traités, paix, armistices et conventions liés aux guerres de la base : {{ nb }} acte{{ nb|pluralize }}.
 Ils sont trouvés dans les articles Wikipédia des guerres et de leurs batailles, et dans Wikidata.</p>
-<form class="filtres" method="get"><input type="search" name="q" value="{{ q }}" placeholder="Nom, lieu, type…"></form>
-{% if points %}<div id="carte" class="carte" data-points="points"></div>
+<form class="filtres" method="get"><input type="search" name="q" value="{{ q }}" placeholder="Nom, lieu, type…" list="suggestions" autocomplete="off" data-soumettre-suggestion></form>
+<datalist id="suggestions">{% for s in suggestions %}<option value="{{ s }}">{% endfor %}</datalist>
+{% if points %}<div id="carte" class="carte" data-points="points" data-legende-guerres="1"></div>
 <p class="sous">Lieux de signature.</p>{% endif %}
 
 {% for g in groupes %}
-<h2>{% if g.guerre %}{{ g.guerre.nom }}{% else %}Sans guerre rattachée{% endif %} <small class="sous">({{ g.traites|length }})</small></h2>
+<h2>{% if g.guerre %}{% pastille g.guerre %}{{ g.guerre.nom }}{% else %}Sans guerre rattachée{% endif %} <small class="sous">({{ g.traites|length }})</small></h2>
 <table>
   <tr><th>Date</th><th>Acte</th><th>Type</th><th>Lieu</th><th>Batailles liées</th></tr>
   {% for t in g.traites %}

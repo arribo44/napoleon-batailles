@@ -11,6 +11,8 @@
         <td style="text-align: right">{{ c.valides }}</td></tr>
     <tr><th scope="row"><a href="{% url 'admin:batailles_militaire_changelist' %}?type_deces__exact=inconnu">Décès sans cause précisée</a></th>
         <td style="text-align: right">{{ c.deces_inconnus }}</td></tr>
+    <tr><th scope="row"><a href="{% url 'controle' %}">Incohérences des fiches (dates, âges, chiffres, doublons)</a></th>
+        <td style="text-align: right">rapport</td></tr>
   </table>
   <p class="help" style="padding: 0 10px">Lignes « à vérifier » : analyse incertaine des infobox. Toute correction coche « validé à la main » :
   les recalculs gardent alors la ligne telle quelle.</p>

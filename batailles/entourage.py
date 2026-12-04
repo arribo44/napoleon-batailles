@@ -11,6 +11,7 @@ import re
 from collections import defaultdict
 
 from . import wikimedia as w
+from .corrections_chronologie import phrase_retiree
 from .models import Evenement, Lieu, LieuMilitaire, Militaire, Personne, Relation
 
 FAMILLE = {
@@ -247,6 +248,8 @@ def mentions_croisees(militaire, lieux, nom, cache=None, journal=print):
                 continue
             if not _cite(ph["texte"], motif, prenoms):  # « Edgar Ney » : une autre personne
                 continue
+            if phrase_retiree(militaire.wikidata_id, ph["texte"]):
+                continue
             evt = Evenement.objects.create(
                 militaire=militaire, date=d, precision=ph["precision"], type=Evenement.Type.RECIT,
                 titre=ph["texte"][:200], texte=ph["texte"], source="wikipedia",
@@ -344,6 +347,8 @@ def dater_par_liens(militaire, non_datees, qid_de, personnes, lieux, nom, cache,
         if not candidats:
             continue
         score, _, titre, cand = max(candidats, key=lambda c: (c[0], c[1]))
+        if phrase_retiree(militaire.wikidata_id, ph["texte"]):
+            continue
         evt = Evenement.objects.create(
             militaire=militaire, date=cand["date"], precision=cand["precision"], type=Evenement.Type.RECIT,
             titre=ph["texte"][:200], texte=ph["texte"], section=ph["section"][:255], source="wikipedia",

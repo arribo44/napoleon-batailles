@@ -613,7 +613,7 @@ class SaisieEffacableTests(TestCase):
     def test_script_charge(self):
         """Le bouton « × » des zones de recherche (saisie.js) est chargé sur toutes les pages."""
         from django.urls import reverse
-        for nom in ("militaires", "souverains", "traites", "accueil"):
+        for nom in ("militaires", "souverains", "traites", "accueil", "batailles"):
             self.assertContains(self.client.get(reverse(nom)), "batailles/saisie.js")
 
 
@@ -642,6 +642,7 @@ class LiaisonTests(TestCase):
         self.assertTrue(_vivant(Personne_("Q1", "A", naissance=date(1770, 1, 1), deces=date(1830, 1, 1)), b))
         self.assertFalse(_vivant(Personne_("Q2", "B", naissance=date(1800, 1, 1)), b))   # enfant
         self.assertFalse(_vivant(Personne_("Q3", "C", deces=date(1800, 6, 14)), b))       # déjà mort
+        self.assertFalse(_vivant(Personne_("Q4", "Hannibal", antique=True), b))           # avant notre ère
 
 
 class AccueilTests(TestCase):
@@ -659,7 +660,7 @@ class AccueilTests(TestCase):
 
     def noms(self, **params):
         from django.urls import reverse
-        return [b.nom for b in self.client.get(reverse("accueil"), params).context["batailles"]]
+        return [b.nom for b in self.client.get(reverse("batailles"), params).context["batailles"]]
 
     def test_ordre_chronologique(self):
         self.assertEqual(self.noms(), ["Valmy", "Rivoli", "Marengo", "Inconnue"])
@@ -671,7 +672,7 @@ class AccueilTests(TestCase):
 
     def test_menu_guerres_chronologique(self):
         from django.urls import reverse
-        guerres = list(self.client.get(reverse("accueil")).context["guerres"])
+        guerres = list(self.client.get(reverse("batailles")).context["guerres"])
         self.assertEqual(guerres, [self.g1, self.g2])
 
 
@@ -842,7 +843,7 @@ class StatistiquesTests(AccueilTests):
         self.assertNotIn("Rossbach", self.noms())
         self.assertEqual(self.noms(guerre="anciennes"), ["Rossbach"])
         self.assertEqual(self.noms(guerre=sept_ans.pk), [])
-        reponse = self.client.get(reverse("accueil"))
+        reponse = self.client.get(reverse("batailles"))
         self.assertNotIn(sept_ans, list(reponse.context["guerres"]))
         self.assertContains(reponse, "Batailles d'avant 1792 (1)")
         donnees = self.client.get(reverse("statistiques")).context["donnees_stats"]
@@ -962,9 +963,15 @@ class DateTexteTests(TestCase):
                "du 24 au 31 décembre 1813": (d(1813, 12, 24), d(1813, 12, 31)),
                "30 avril - 2 mai 1811": (d(1811, 4, 30), d(1811, 5, 2)),
                "31 décembre 1813 - 2 janvier 1814": (d(1813, 12, 31), d(1814, 1, 2)),
+               "octobre 1796 – 10 janvier 1797": (d(1796, 10, 1), d(1797, 1, 10)),
                "Été 1799": (None, None)}
         for texte, attendu in cas.items():
             self.assertEqual(_date_infobox({"Date": {"dates": [], "texte": texte}}), attendu, texte)
+
+    def test_precision_debut(self):
+        from batailles.importation import precision_debut_texte
+        self.assertEqual(precision_debut_texte("octobre 1796 – 10 janvier 1797"), 10)
+        self.assertEqual(precision_debut_texte("30 avril - 2 mai 1811"), 11)
 
 
 class PertesDuRecitTests(TestCase):
@@ -1159,3 +1166,149 @@ class PagesAdminTests(TestCase):
         admin = self.client.get("/admin/").content.decode()
         self.assertIn("À contrôler", admin)
         self.assertIn("?a_verifier__exact=1", admin)
+
+
+class TriNomsTests(TestCase):
+    def test_cle_tri(self):
+        from batailles.noms import cle_tri
+        noms = ["Adam Johann von Bennigsen", "André-Suzanne d'Albon", "Charles XIV Jean de Suède", "Louis Friant",
+                "Andrzej Tomasz Łubieński", "Pierre-Suzanne Lucas de La Championnière", "Jean Lannes"]
+        self.assertEqual(sorted(noms, key=cle_tri), [
+            "André-Suzanne d'Albon", "Adam Johann von Bennigsen", "Charles XIV Jean de Suède", "Louis Friant",
+            "Pierre-Suzanne Lucas de La Championnière", "Jean Lannes", "Andrzej Tomasz Łubieński"])
+
+    def test_pages_militaires(self):
+        from django.urls import reverse
+        from batailles.models import Militaire
+        C = Militaire.Categorie
+        Militaire.objects.create(nom="Michel Ney", wikidata_id="Q1", categorie=C.MARECHAL, nationalites=["France"])
+        Militaire.objects.create(nom="Louis Friant", wikidata_id="Q2", categorie=C.GENERAL, nationalites=["France"])
+        Militaire.objects.create(nom="Karl Mack", wikidata_id="Q3", categorie=C.GENERAL, nationalites=["empire d'Autriche", "Saint-Empire romain germanique"])
+        Militaire.objects.create(nom="Jean Anonyme", wikidata_id="Q4", categorie=C.AUTRE)
+        noms = lambda r: [m.nom for m in r.context["militaires"]]
+        r = self.client.get(reverse("militaires"))
+        self.assertEqual(noms(r), ["Jean Anonyme", "Louis Friant", "Karl Mack", "Michel Ney"])
+        self.assertNotIn(C.MARECHAL, [c for c, _ in r.context["categories"]])
+        self.assertEqual(noms(self.client.get(reverse("militaires"), {"nationalite": "France"})), ["Louis Friant", "Michel Ney"])
+        self.assertEqual(noms(self.client.get(reverse("militaires"), {"nationalite": "aucune"})), ["Jean Anonyme"])
+        self.assertEqual(noms(self.client.get(reverse("militaires"), {"nationalite": "Autriche"})), ["Karl Mack"])
+        self.assertEqual(noms(self.client.get(reverse("militaires"), {"nationalite": "Allemagne"})), ["Karl Mack"])
+        self.assertEqual(noms(self.client.get(reverse("marechaux"))), ["Michel Ney"])
+        self.assertRedirects(self.client.get(reverse("militaires"), {"categorie": "marechal"}), reverse("marechaux"))
+
+
+class VerifierCoherenceTests(TestCase):
+    def test_detecte_les_incoherences(self):
+        import datetime
+        from io import StringIO
+        from django.core.management import call_command
+        from batailles.models import Bataille, Militaire, Participation
+        b = Bataille.objects.create(nom="Austerlitz", wikidata_id="QB", wikipedia_titre="Austerlitz",
+                                    date_debut=datetime.date(1805, 12, 2), date_fin=datetime.date(1805, 12, 1))
+        mort = Militaire.objects.create(nom="Mort Avant", wikidata_id="Q1", date_deces=datetime.date(1805, 11, 20))
+        vendeen = Militaire.objects.create(nom="Mort En 1805", wikidata_id="Q2", date_deces=datetime.date(1805, 1, 1))
+        for m in (mort, vendeen):
+            Participation.objects.create(militaire=m, bataille=b, source="infobox")
+        sortie = StringIO()
+        call_command("verifier_coherence", "--exemples", "0", stdout=sortie)
+        texte = sortie.getvalue()
+        self.assertIn("Mort Avant, mort le 20/11/1805, à Austerlitz", texte)  # bataille après le décès
+        self.assertNotIn("Mort En 1805, mort", texte)  # date connue à l'année : toute l'année 1805
+        self.assertIn("Austerlitz : du 02/12/1805 au 01/12/1805", texte)  # fin avant début
+        # Page web : réservée aux administrateurs, liens vers les fiches
+        from django.contrib.auth.models import User
+        from django.urls import reverse
+        self.assertEqual(self.client.get(reverse("controle")).status_code, 302)
+        self.client.force_login(User.objects.create_superuser("admin", "a@b.c", "x"))
+        reponse = self.client.get(reverse("controle"))
+        self.assertContains(reponse, f'href="{mort.get_absolute_url()}"')
+        self.assertContains(reponse, f'href="{b.get_absolute_url()}"')
+
+
+class PosthumeTests(TestCase):
+    def test_grade_apres_la_mort(self):
+        import datetime
+        from batailles.chronologie import marquer_posthumes
+        G = "grade"
+        evts = [dict(type=G, date=datetime.date(1976, 7, 4), titre="Nommé General of the Armies"),
+                dict(type=G, date=datetime.date(1798, 7, 3), titre="Nommé lieutenant général"),
+                dict(type=G, date=datetime.date(1799, 6, 1), titre="Nommé général")]
+        marquer_posthumes(evts, datetime.date(1799, 12, 14))
+        self.assertEqual([e["titre"] for e in evts], ["Nommé General of the Armies (à titre posthume)",
+                                                      "Nommé lieutenant général", "Nommé général"])
+        evts = [dict(type=G, date=datetime.date(1793, 6, 1), titre="Nommé général")]
+        marquer_posthumes(evts, datetime.date(1793, 1, 1))  # mort « en 1793 »
+        self.assertEqual(evts[0]["titre"], "Nommé général")
+
+
+class AvantNaissanceTests(TestCase):
+    def test_grade_wikidata_avant_naissance(self):
+        import datetime
+        from batailles.chronologie import ecarter_avant_naissance
+        evts = [dict(type="grade", source="wikidata", date=datetime.date(181, 12, 12), titre="Nommé major général"),
+                dict(type="grade", source="wikidata", date=datetime.date(1805, 5, 30), titre="Nommé major"),
+                dict(type="conflit", source="wikidata", date=datetime.date(1763, 1, 1), titre="guerre du Caucase"),
+                dict(type="conflit", source="wikidata", date=datetime.date(1289, 7, 7), titre="siège de Copenhague")]
+        garde = ecarter_avant_naissance(evts, datetime.date(1765, 1, 24))
+        self.assertEqual([e["titre"] for e in garde], ["Nommé major", "guerre du Caucase"])
+
+
+class CorrectionsChronologieTests(TestCase):
+    def test_weber(self):
+        import datetime
+        from batailles.chronologie import marquer_posthumes
+        from batailles.corrections_chronologie import appliquer_corrections
+        d = datetime.date
+        evts = [dict(type="grade", date=d(1799, 9, 27), precision=11, titre="Promu brigadier"),
+                dict(type="fonction", date=d(1799, 9, 27), precision=11, titre="Commandant d'une demi-brigade"),
+                dict(type="recit", date=d(1799, 9, 27), precision=11, titre="Autre phrase")]
+        evts = appliquer_corrections(evts, "Q3180648")
+        marquer_posthumes(evts, d(1799, 5, 25))
+        phrase = "Weber est nommé brigadier, commandant d'une demi-brigade de la légion helvétique."
+        self.assertEqual([(e["date"], e["titre"]) for e in evts], [
+            (d(1799, 5, 24), phrase), (d(1799, 9, 27), "Autre phrase")])
+        self.assertEqual(evts[0]["_grade_fiche"], "brigadier")
+
+
+class RechercheBataillesTests(TestCase):
+    def test_recherche_sans_accents(self):
+        import datetime
+        from django.urls import reverse
+        from batailles.models import Bataille
+        for i, (nom, lieu) in enumerate([("Bataille de Lützen", "Saxe"), ("Bataille d'Eylau", "Prusse-Orientale"),
+                                         ("Siège de Gênes", "Gênes")]):
+            Bataille.objects.create(nom=nom, lieu=lieu, wikidata_id=f"Q{i}", wikipedia_titre=nom,
+                                    date_debut=datetime.date(1800 + i, 1, 1))
+        noms = lambda q: [b.nom for b in self.client.get(reverse("batailles"), {"q": q}).context["batailles"]]
+        self.assertEqual(noms("lutzen"), ["Bataille de Lützen"])
+        self.assertEqual(noms("PRUSSE"), ["Bataille d'Eylau"])
+        self.assertEqual(noms("genes"), ["Siège de Gênes"])
+        self.assertEqual(len(noms("")), 3)
+        self.assertContains(self.client.get(reverse("batailles"), {"q": "zzz"}), "Aucune bataille ne correspond")
+
+
+class CasVerifiesTests(TestCase):
+    def test_cas_verifie_retire_du_rapport(self):
+        from unittest import mock
+        from .coherence import verifier
+        Militaire.objects.create(nom="Vieux", wikidata_id="Q900", wikipedia_titre="Vieux",
+                                 date_naissance=datetime.date(1700, 1, 1), date_deces=datetime.date(1810, 1, 1))
+        Militaire.objects.create(nom="Autre", wikidata_id="Q901", wikipedia_titre="Autre",
+                                 date_naissance=datetime.date(1700, 1, 1), date_deces=datetime.date(1810, 1, 1))
+        with mock.patch("batailles.coherence.VERIFIES", {"age_deces": {"Q900": "longévité réelle"}}):
+            c = next(c for c in verifier() if c.code == "age_deces")
+        self.assertEqual([cas.texte.split(" :")[0] for cas in c.cas], ["Autre"])
+        self.assertEqual([(cas.cle, cas.raison) for cas in c.verifies], [("Q900", "longévité réelle")])
+
+
+class CorrectionsTexteTests(TestCase):
+    def test_regle_contient(self):
+        from unittest import mock
+        from .corrections_chronologie import appliquer_corrections, phrase_retiree
+        regles = {"Q1": [{"contient": "Jacques Vial, né", "supprimer": True}]}
+        with mock.patch("batailles.corrections_chronologie.CORRECTIONS", regles):
+            evts = [{"date": datetime.date(1774, 8, 9), "type": "recit", "titre": "Jacques Vial, né à Antibes…"},
+                    {"date": datetime.date(1792, 1, 1), "type": "recit", "titre": "Autre phrase"}]
+            self.assertEqual([e["titre"] for e in appliquer_corrections(evts, "Q1")], ["Autre phrase"])
+            self.assertTrue(phrase_retiree("Q1", "Jacques Vial, né à Antibes le 9 août 1774"))
+            self.assertFalse(phrase_retiree("Q2", "Jacques Vial, né à Antibes le 9 août 1774"))

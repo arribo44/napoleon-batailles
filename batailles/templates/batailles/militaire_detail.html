@@ -1,5 +1,5 @@
 {% extends "batailles/base.html" %}
-{% load static versions %}
+{% load static versions dates %}
 {% block titre %}{{ militaire.nom }}{% endblock %}
 {% block contenu %}
 <div class="fiche">
@@ -70,7 +70,7 @@
 <table>
   <tr><th>#</th><th>Date</th><th>Bataille</th><th>Rôle</th><th>Camp</th><th>Source</th></tr>
   {% for p in participations %}
-  <tr><td>{{ forloop.counter }}</td><td>{{ p.bataille.date_debut|date:"j F Y" }}</td><td><a href="{{ p.bataille.get_absolute_url }}">{{ p.bataille.nom }}</a></td>
+  <tr><td>{{ forloop.counter }}</td><td>{{ p.bataille|date_debut }}</td><td><a href="{{ p.bataille.get_absolute_url }}">{{ p.bataille.nom }}</a></td>
       <td>{{ p.get_role_display }}</td><td>{{ p.camp|default:"?" }}</td><td{% if p.extrait %} title="{{ p.extrait }}"{% endif %}>{{ p.get_source_display }}{% if p.extrait %} ✎{% endif %}</td></tr>
   {% endfor %}
 </table>

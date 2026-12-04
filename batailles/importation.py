@@ -32,13 +32,16 @@ RE_JETON = re.compile(r"\b(1er|\d{4}|\d{1,2}|%s)\b" % "|".join(MOIS), re.I)
 
 
 def _date_texte(texte):
-    """Dates écrites en clair : « 25 septembre 1811 », « du 24 au 31 décembre 1813 », « 30 avril - 2 mai 1811 »."""
+    """Dates écrites en clair : « 25 septembre 1811 », « du 24 au 31 décembre 1813 », « 30 avril - 2 mai 1811 »,
+    « octobre 1796 – 10 janvier 1797 » (mois sans jour : 1er du mois, voir precision_debut_texte)."""
     dates = []  # [jour, mois, année], complétés ensuite par la droite
     for j in RE_JETON.findall(texte):
         j = j.lower()
         if j in MOIS:
             if dates and dates[-1][1] is None:
                 dates[-1][1] = MOIS.index(j) + 1
+            elif not dates:  # « octobre 1796 – … » : mois sans jour en tête de période
+                dates.append([None, MOIS.index(j) + 1, None])
         elif len(j) == 4:
             for d in dates:
                 d[2] = d[2] or int(j)
@@ -46,13 +49,23 @@ def _date_texte(texte):
             dates.append([1 if j == "1er" else int(j), None, None])
     for i in range(len(dates) - 2, -1, -1):  # « du 24 au 31 décembre » : mois repris de la date suivante
         dates[i][1] = dates[i][1] or dates[i + 1][1]
+    # Mois sans jour gardé seulement si la période a aussi un jour précis (« octobre 1796 – 10 janvier 1797 ») ;
+    # « février 1793 » seul : rien, la date Wikidata (souvent au jour près) prend le relais
+    if not any(j for j, _, _ in dates):
+        return None, None
     out = []
     for j, m, a in dates:
         try:
-            out.append(datetime.date(a, m, j))
+            out.append(datetime.date(a, m, j or 1))
         except (TypeError, ValueError):
             pass
     return (out[0], out[-1]) if out else (None, None)
+
+
+def precision_debut_texte(texte):
+    """10 (mois) si la date écrite en clair commence par un mois sans jour (« octobre 1796 – … »), sinon 11 (jour)."""
+    premier = RE_JETON.search(texte or "")
+    return 10 if premier and premier.group(1).lower() in MOIS else 11
 
 
 def _camp_par_nationalite(nationalites, qids_par_camp):
@@ -204,6 +217,13 @@ def importer_bataille(titre, avec_wikidata=True, journal=print, guerre_qid=None,
     # --- Écriture en base
     eb = ents[qid]
     date_debut, date_fin = _date_infobox(ib["general"])
+    precision_debut = 11
+    if date_debut and not ib["general"].get("Date", {}).get("dates"):
+        precision_debut = precision_debut_texte(ib["general"].get("Date", {}).get("texte", ""))
+        # Mois sans jour dans l'infobox : la date Wikidata du même mois, si elle existe, est plus précise
+        precise = w.date_de(eb, "P585") or w.date_de(eb, "P580")
+        if precision_debut == 10 and precise and (precise.year, precise.month) == (date_debut.year, date_debut.month):
+            date_debut, precision_debut = precise, 11
     date_debut = date_debut or w.date_de(eb, "P585") or w.date_de(eb, "P580")
     date_fin = date_fin or w.date_de(eb, "P582") or date_debut
     lat, lon = w.coordonnees(eb)
@@ -245,6 +265,7 @@ def importer_bataille(titre, avec_wikidata=True, journal=print, guerre_qid=None,
                 "wikipedia_titre": titre,
                 "guerre": guerre,
                 "date_debut": date_debut,
+                "precision_debut": precision_debut,
                 "date_fin": date_fin,
                 "lieu": lieu,
                 **({} if manuelles else {"latitude": lat, "longitude": lon,

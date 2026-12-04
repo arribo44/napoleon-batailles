@@ -35,3 +35,18 @@
     maj();
   });
 })();
+
+// Zones avec propositions de complétion (<input list="…" data-soumettre-suggestion>) : choisir une
+// proposition dans la liste envoie aussitôt le formulaire, sans avoir à appuyer sur Entrée.
+(function () {
+  document.querySelectorAll("input[list][data-soumettre-suggestion]").forEach((champ) => {
+    champ.addEventListener("input", (e) => {
+      // Une proposition choisie arrive sans inputType (Firefox) ou avec « insertReplacementText » (Chrome)
+      if (e.inputType && e.inputType !== "insertReplacementText") return;
+      const valeurs = champ.list ? [...champ.list.options].map((o) => o.value) : [];
+      if (champ.value && valeurs.includes(champ.value) && champ.form) {
+        champ.form.requestSubmit ? champ.form.requestSubmit() : champ.form.submit();
+      }
+    });
+  });
+})();

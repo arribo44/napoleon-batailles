@@ -1,0 +1,52 @@
+{% extends "batailles/base.html" %}
+{% block titre %}Incohérences à traiter{% endblock %}
+{% block classe_page %}page-controle{% endblock %}
+{% block contenu %}
+<h1>Incohérences à traiter</h1>
+<p class="sous">Contrôles des fiches recalculés à chaque visite : dates, âges, chiffres, lieux et doublons.
+Un cas signalé est <em>suspect</em>, pas forcément faux. Les contrôles marqués « souvent normal » se parcourent sans tout corriger
+(long siège, mousse de 9 ans, bataille absente de la base…). Les liens ouvrent la fiche du site ou sa page dans l'admin.</p>
+
+<div class="controle-resume">
+  <div class="controle-chiffre"><b>{{ a_traiter }}</b>cas à examiner</div>
+  <div class="controle-chiffre secondaire"><b>{{ total }}</b>cas signalés en tout</div>
+</div>
+
+<table class="controle-sommaire">
+  <tr><th>Rubrique</th><th>Contrôle</th><th class="nb">Cas</th></tr>
+  {% for g in groupes %}{% for c in g.controles %}
+  <tr class="{% if not c.cas %}vide{% endif %}">
+    {% if forloop.first %}<td rowspan="{{ g.controles|length }}">{{ g.nom }}</td>{% endif %}
+    <td>{% if c.cas %}<a href="#{{ c.code }}">{{ c.libelle }}</a>{% else %}{{ c.libelle }}{% endif %}
+        {% if c.souvent_normal %}<span class="badge">souvent normal</span>{% endif %}</td>
+    <td class="nb">{% if c.cas %}<b>{{ c.cas|length }}</b>{% else %}✓{% endif %}</td>
+  </tr>
+  {% endfor %}{% endfor %}
+</table>
+
+{% for g in groupes %}{% if g.nb %}
+<h2>{{ g.nom }} <small class="sous">({{ g.nb }})</small></h2>
+{% for c in g.controles %}{% if c.cas %}
+<section class="controle" id="{{ c.code }}">
+  <h3>{{ c.libelle }} <small>({{ c.cas|length }}){% if c.souvent_normal %} <span class="badge">souvent normal</span>{% endif %}</small></h3>
+  <ul>
+    {% for cas in c.cas %}<li>{{ cas.texte }}
+      {% for libelle, url in cas.liens %}<a class="lien-controle{% if 'admin' in libelle %} admin{% endif %}" href="{{ url }}">{{ libelle }}</a>{% endfor %}</li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}{% endfor %}
+{% endif %}{% endfor %}
+{% if verifies %}
+<h2>Cas vérifiés, jugés normaux <small class="sous">({{ verifies|length }})</small></h2>
+<p class="sous">Retirés du rapport ci-dessus ; la liste est dans <code>batailles/cas_verifies.py</code>.</p>
+<section class="controle" id="verifies">
+  <ul>
+    {% for c, cas in verifies %}<li>{{ cas.texte }} — <em>{{ cas.raison }}</em> <small class="sous">({{ c.libelle }})</small>
+      {% for libelle, url in cas.liens %}<a class="lien-controle{% if 'admin' in libelle %} admin{% endif %}" href="{{ url }}">{{ libelle }}</a>{% endfor %}</li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+<p class="sous">Même rapport en ligne de commande : <code>python manage.py verifier_coherence --exemples 0</code>.</p>
+{% endblock %}

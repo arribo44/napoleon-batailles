@@ -55,6 +55,9 @@ class Personne_:
     nationalites: list = field(default_factory=list)
     ent: dict = None
     militaire: Militaire = None
+    # Né ou mort avant notre ère (Hannibal, Léonidas…) : Wikidata date ces personnes en années négatives,
+    # que date_de ne sait pas lire ; sans cela, elles passeraient pour vivantes à toutes les batailles
+    antique: bool = False
 
 
 @dataclass
@@ -73,6 +76,8 @@ def _norm(texte):
 
 
 def _vivant(p, b):
+    if p.antique:
+        return False
     d = b.date_debut
     if not d:
         return True
@@ -83,7 +88,9 @@ def _vivant(p, b):
 
 def _personne_depuis_ent(q, e, militaire=None):
     return Personne_(qid=q, nom=w.libelle(e), titre=w.titre_frwiki(e), naissance=w.date_de(e, "P569"),
-                     deces=w.date_de(e, "P570"), nationalites=w.qids_de(e, "P27"), ent=e, militaire=militaire)
+                     deces=w.date_de(e, "P570"), nationalites=w.qids_de(e, "P27"), ent=e, militaire=militaire,
+                     antique=any((v or {}).get("time", "").startswith("-")
+                                 for prop in ("P569", "P570") for v in w.valeurs(e, prop)))
 
 
 class Liaison:

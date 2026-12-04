@@ -355,6 +355,39 @@ def _fusionner_grades(evts):
     return [e for e in evts if e["type"] not in carriere or id(e) in gardes]
 
 
+# Guerres longues que Wikidata date par leur début (« guerre du Caucase » : 1763) : y avoir pris part
+# après sa naissance reste possible
+GUERRES_LONGUES = ("guerre", "guerres", "révolution", "rébellion", "campagne", "insurrection", "expédition")
+
+
+def ecarter_avant_naissance(evts, date_naissance):
+    """Retire les événements Wikidata impossibles car datés avant la naissance :
+    - grade ou fonction mal datés (Katzler « nommé major général » le 12 décembre 181 au lieu de 1813) ;
+    - bataille ou siège homonyme (Pasley au « siège de Copenhague » de 1289 au lieu de celui de 1807).
+    Les guerres longues, datées par leur début, sont gardées."""
+    if not date_naissance:
+        return evts
+
+    def impossible(e):
+        if e["source"] != "wikidata" or e["date"] >= date_naissance:
+            return False
+        if e["type"] in (E.GRADE, E.FONCTION):
+            return True
+        return e["type"] == E.CONFLIT and not e["titre"].lower().startswith(GUERRES_LONGUES)
+    return [e for e in evts if not impossible(e)]
+
+
+def marquer_posthumes(evts, date_deces):
+    """Ajoute « (à titre posthume) » aux grades datés après la mort (George Washington, General of the Armies
+    en 1976). Une date connue seulement à l'année (stockée au 1er janvier) couvre toute l'année."""
+    if not date_deces:
+        return
+    fin = date_deces.replace(month=12, day=31) if (date_deces.month, date_deces.day) == (1, 1) else date_deces
+    for e in evts:
+        if e["type"] == E.GRADE and e["date"] > fin and "posthume" not in e["titre"].lower():
+            e["titre"] = f"{e['titre']} (à titre posthume)"
+
+
 def construire_chronologie(militaire, avec_entourage=False, journal=print):
     """(Re)construit la chronologie ; avec_entourage : extrait aussi lieux et personnes."""
     batailles_par_qid = {b.wikidata_id: b for b in Bataille.objects.all()}
@@ -426,20 +459,28 @@ def construire_chronologie(militaire, avec_entourage=False, journal=print):
                 nb_recit += 1
         evts = _fusionner_grades(evts)
 
+    from .corrections_chronologie import appliquer_corrections
+    evts = appliquer_corrections(evts, militaire.wikidata_id)
+    evts = ecarter_avant_naissance(evts, militaire.date_naissance)
+    marquer_posthumes(evts, militaire.date_deces)
+
     with transaction.atomic():
         militaire.evenements.all().delete()
         objets = []
         for e in evts:
             e.pop("_grade", None)
+            grade_fiche = e.pop("_grade_fiche", None)  # libellé court d'un grade au titre corrigé à la main
             liens = {"titres": e.pop("_titres", []), "qids": e.pop("_qids", [])}
-            objets.append((Evenement(militaire=militaire, **e), liens))
+            o = Evenement(militaire=militaire, **e)
+            o.grade_fiche = grade_fiche
+            objets.append((o, liens))
         Evenement.objects.bulk_create(o for o, _ in objets)
         militaire.chronologie_maj = timezone.now()
         # Les événements sont recréés : leurs liens vers lieux et personnes sont perdus jusqu'au
         # prochain passage de l'entourage
         militaire.entourage_maj = None
         # Grades de la fiche : Wikipédia (article + infobox) d'abord, Wikidata en complément
-        grades_article = [o.titre.replace("Promu ", "").replace("Engagé comme ", "")
+        grades_article = [o.grade_fiche or o.titre.replace("Promu ", "").replace("Engagé comme ", "")
                           for o, _ in sorted(objets, key=lambda x: x[0].date)
                           if o.type == E.GRADE and o.source == "wikipedia"]
         militaire.grades = fusionner_grades(grades_article, grades_ib, grades_wikidata)

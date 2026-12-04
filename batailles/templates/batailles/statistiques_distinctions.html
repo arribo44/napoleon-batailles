@@ -4,7 +4,7 @@
 {% block contenu %}
 <div class="viz-root">
 <h1>Distinctions et hommages</h1>
-<p class="onglets"><a href="{% url 'statistiques' %}">Batailles</a> · <a href="{% url 'statistiques_militaires' %}">Militaires</a> · <b>Distinctions et hommages</b></p>
+<nav class="onglets" aria-label="Rubriques des statistiques"><a href="{% url 'statistiques' %}">Batailles</a><a href="{% url 'statistiques_militaires' %}">Militaires</a><a href="{% url 'statistiques_distinctions' %}" aria-current="page">Distinctions et hommages</a></nav>
 <p class="sous">Décorations, titres de noblesse et dignités lus dans Wikidata, dans l'infobox et dans le texte des articles
 des militaires ; noms gravés sur l'arc de triomphe de l'Étoile d'après l'article qui les recense. Une distinction
 n'est datée que si une source donne sa date : les courbes par année n'en montrent qu'une partie.

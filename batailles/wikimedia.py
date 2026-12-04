@@ -341,7 +341,8 @@ def entites(qids, props=PROPS_ENTITE):
         recus = data.get("entities", {})
         cache.ecrire("entites", recus)
         resultat.update(recus)
-    return resultat
+    from .corrections_wikidata import corriger
+    return {q: corriger(q, e) for q, e in resultat.items()}
 
 
 def libelle(ent):

@@ -64,6 +64,9 @@ class Bataille(ImageCommons):
         Guerre, null=True, blank=True, on_delete=models.SET_NULL, related_name="batailles"
     )
     date_debut = models.DateField(null=True, blank=True)
+    precision_debut = models.PositiveSmallIntegerField(
+        "précision de la date de début", default=11,
+        help_text="11 jour, 10 mois (« octobre 1796 » : stockée au 1er du mois, affichée sans le jour)")
     date_fin = models.DateField(null=True, blank=True)
     lieu = models.CharField(max_length=500, blank=True)
     latitude = models.FloatField(null=True, blank=True)

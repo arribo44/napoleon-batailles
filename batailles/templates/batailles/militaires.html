@@ -3,12 +3,17 @@
 {% block contenu %}
 <h1>{{ titre }}</h1>
 <form class="filtres" method="get">
-  <input type="search" name="q" value="{{ q }}" placeholder="Nom…">
-  {% if not souverains %}<select name="categorie"><option value="">Toutes catégories</option>
+  <input type="search" name="q" value="{{ q }}" placeholder="Nom…" list="suggestions" autocomplete="off" data-soumettre-suggestion>
+  {% if page == "militaires" %}<select name="categorie" aria-label="Catégorie" onchange="this.form.submit()"><option value="">Toutes catégories</option>
     {% for val, lib in categories %}<option value="{{ val }}" {% if val == categorie %}selected{% endif %}>{{ lib }}</option>{% endfor %}
+  </select>
+  <select name="nationalite" aria-label="Pays (nationalité)" onchange="this.form.submit()"><option value="">Tous pays</option>
+    {% for n, nb in nationalites %}<option value="{{ n }}" {% if n == nationalite %}selected{% endif %}>{{ n }} ({{ nb }})</option>{% endfor %}
+    {% if nb_sans_nationalite %}<option value="{{ sans_nationalite }}" {% if nationalite == sans_nationalite %}selected{% endif %}>Non renseignée ({{ nb_sans_nationalite }})</option>{% endif %}
   </select>{% endif %}
   <button>Filtrer</button>
 </form>
-<p class="sous">{{ militaires|length }} résultat{{ militaires|length|pluralize }}</p>
+<datalist id="suggestions">{% for s in suggestions %}<option value="{{ s }}">{% endfor %}</datalist>
+<p class="sous">{{ militaires|length }} résultat{{ militaires|length|pluralize }}{% if page != "souverains" %}, par ordre alphabétique du nom de famille{% endif %}{% if page == "militaires" %} · les maréchaux d'Empire ont leur propre page : <a href="{% url 'marechaux' %}">Maréchaux</a>{% endif %}</p>
 <div class="grille">{% for m in militaires %}{% include "batailles/_vignette.html" %}{% endfor %}</div>
 {% endblock %}
