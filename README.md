@@ -2,6 +2,25 @@
 
 Application Django consacrée aux guerres de la Révolution et de l'Empire (1792-1815) : les batailles, les militaires qui y ont combattu, leur vie, leur entourage, et les traités qui ont clos chaque guerre. Toutes les données viennent de Wikipédia (en français), de Wikidata et de Wikimedia Commons.
 
+![Python](https://img.shields.io/badge/Python-3-3776AB?logo=python&logoColor=white)
+![Django](https://img.shields.io/badge/Django-6.1-092E20?logo=django&logoColor=white)
+![Kùzu](https://img.shields.io/badge/K%C3%B9zu-0.11-F26B3A)
+![SQLite](https://img.shields.io/badge/SQLite-003B57?logo=sqlite&logoColor=white)
+![Leaflet](https://img.shields.io/badge/Leaflet-1.9-199900?logo=leaflet&logoColor=white)
+
+## Technologies
+
+| Rôle | Outil |
+|---|---|
+| Application web, admin, base de données | **[Django](https://www.djangoproject.com/)** 6.1 (Python), avec **SQLite**, base de référence |
+| Graphe des liens entre personnes (page Réseau) | **[Kùzu](https://kuzudb.com/)** 0.11, base de données graphe embarquée, requêtes Cypher |
+| Cartes | [Leaflet](https://leafletjs.com/) et OpenStreetMap |
+| Dessin du graphe Réseau | [vis-network](https://visjs.github.io/vis-network/) |
+| Lecture des articles | [requests](https://requests.readthedocs.io/) et [Beautiful Soup](https://www.crummy.com/software/BeautifulSoup/) |
+| Sources | API de Wikipédia, Wikidata (dont SPARQL) et Wikimedia Commons |
+
+Les graphiques des statistiques sont dessinés en SVG par le code du projet, sans bibliothèque.
+
 ## Les pages de l'application
 
 Le menu suit l'ordre de lecture du site : Batailles, Traités, Souverains, Maréchaux, Militaires, Réseau, Statistiques. Sur les pages longues, un chevron en bas à droite ramène en haut de la page d'un clic.
@@ -131,9 +150,19 @@ python manage.py createsuperuser               # la base publiée ne contient au
 python manage.py runserver                     # http://127.0.0.1:8000/
 ```
 
-Le fichier `db.sqlite3.gz.sha256` de la même version permet de vérifier le téléchargement (`sha256sum -c db.sqlite3.gz.sha256`).
+Les fichiers `db.sqlite3.gz.sha256` et `images-commons.zip.sha256` de la même version permettent de vérifier les téléchargements (`sha256sum -c db.sqlite3.gz.sha256`).
 
-Les images ne sont pas dans la base. Le site affiche alors directement celles de Wikimedia Commons. Pour les servir depuis votre machine (plus rapide, et sans dépendre de Commons), copiez-les une fois avec `python manage.py images_locales`. Le site prend chaque copie locale dès qu'elle existe.
+Les images ne sont pas dans la base. Sans rien faire de plus, le navigateur des visiteurs les charge directement sur Wikimedia Commons. Pour que le site les serve lui-même (plus rapide, et sans dépendre de Commons), installez l'archive des images publiée avec la même version :
+
+```bash
+curl -L -o images-commons.zip https://github.com/arribo44/napoleon-batailles/releases/latest/download/images-commons.zip
+unzip -q images-commons.zip -d media/          # media/commons/… , plus media/CREDITS.tsv et media/LISEZMOI.txt
+rm images-commons.zip
+```
+
+L'archive pèse 537 Mo et contient 8 178 images. Chaque image garde la licence choisie par son auteur sur Commons (domaine public, CC BY, CC BY-SA…). `media/CREDITS.tsv` donne pour chacune le fichier et la page Commons, l'auteur et la licence, à citer en cas de réutilisation. Les portraits ajoutés à la main dans l'admin ne sont pas publiés.
+
+Sans l'archive, `python manage.py images_locales` fait les mêmes copies en les téléchargeant une à une sur Commons (plus long). Le site prend chaque copie locale dès qu'elle existe. `python manage.py archive_images images-commons.zip` reconstruit l'archive pour une nouvelle version.
 
 ### En construisant la base soi-même
 
@@ -317,6 +346,7 @@ Le modèle (Bataille ↔ Participation ↔ Militaire) se traduit en une simple t
 - `batailles/noms.py` (tri par nom de famille, recherche sans accents) et `batailles/nationalites.py` (nationalités regroupées par pays actuel)
 - `batailles/views.py` et `templates/` : pages, cartes Leaflet/OpenStreetMap (`static/batailles/carte.js`)
 - `batailles/couleurs.py` et `templatetags/guerres.py` : couleur de chaque guerre (liste, carte, fiche)
+- `management/commands/archive_images.py` : archive des images Commons et de leurs crédits, publiée avec la base
 - `management/commands/completer_resumes.py` : courte description des batailles (1er paragraphe Wikipédia)
 - `management/commands/batch.py` et `batailles/journalisation.py` : chaîne complète en traitements unitaires, journalisée avec le module `logging`
 

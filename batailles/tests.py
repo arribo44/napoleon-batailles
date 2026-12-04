@@ -1332,3 +1332,14 @@ class ImagesAbsentesTests(TestCase):
         with override_settings(MEDIA_ROOT="/inexistant"):
             self.assertEqual(m.image, url)
             self.assertEqual(m.portrait_url, url)
+
+
+class ArchiveImagesTests(TestCase):
+    def test_fichier_commons(self):
+        from .management.commands.archive_images import fichier_commons, texte
+        self.assertEqual(fichier_commons("https://thumb.wikimedia.org/wikipedia/commons/thumb/9/91/A_B.PNG/500px-A_B.PNG"), "A_B.PNG")
+        self.assertEqual(fichier_commons("https://upload.wikimedia.org/wikipedia/commons/4/48/Schlacht_bei_Mollwitz.jpg"),
+                         "Schlacht_bei_Mollwitz.jpg")
+        self.assertEqual(fichier_commons("https://commons.wikimedia.org/wiki/Special:FilePath/Trait%C3%A9_de_La_Jaunaye.jpg?width=600"),
+                         "Traité_de_La_Jaunaye.jpg")
+        self.assertEqual(texte('<a href="x">François&nbsp;Gérard</a>\n'), "François Gérard")
