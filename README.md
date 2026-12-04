@@ -1,14 +1,22 @@
-# Guerres et batailles de Napoléon Iᵉʳ
+# Hommes et batailles de la Révolution française et du 1ᵉʳ Empire
 
 Application Django consacrée aux guerres de la Révolution et de l'Empire (1792-1815) : les batailles, les militaires qui y ont combattu, leur vie, leur entourage, et les traités qui ont clos chaque guerre. Toutes les données viennent de Wikipédia (en français), de Wikidata et de Wikimedia Commons.
 
 ## Les pages de l'application
 
+Le menu suit l'ordre de lecture du site : Batailles, Traités, Souverains, Maréchaux, Militaires, Réseau, Statistiques. Sur les pages longues, un chevron en bas à droite ramène en haut de la page d'un clic.
+
+### Accueil
+
+![Page d'accueil](docs/captures/accueil.png)
+
+La page d'accueil présente en quelques phrases ce que le site tire de Wikipédia et de Wikidata. Une carte par type de fiche (batailles, traités, souverains, maréchaux, militaires) donne leur nombre et ce que chaque fiche contient. Viennent ensuite le réseau d'une personne et les trois onglets de statistiques.
+
 ### Batailles
 
-![Liste des batailles](docs/captures/accueil.png)
+![Liste des batailles](docs/captures/batailles.png)
 
-La page d'accueil réunit toutes les batailles de 1792 à 1815 par ordre chronologique, sur une carte et dans un tableau. Chaque guerre a sa couleur (Première Coalition en bleu, Deuxième en orange…), reprise sur la carte, dans sa légende et dans le tableau. Un filtre affiche une seule guerre, ou les batailles d'avant 1792 où avaient combattu les vétérans de l'Ancien Régime. Sous chaque bataille, une courte description reprend le premier paragraphe de son article Wikipédia.
+Toutes les batailles de 1792 à 1815 par ordre chronologique, sur une carte et dans un tableau. Chaque guerre a sa couleur (Première Coalition en bleu, Deuxième en orange…), reprise sur la carte, dans sa légende et dans le tableau. La zone de recherche cherche une bataille par son nom ou son lieu, sans tenir compte des accents. Elle propose les noms au fil de la frappe, lance la recherche dès qu'on en choisit un, et s'efface avec la croix ou la touche Échap. Un filtre affiche une seule guerre, ou les batailles d'avant 1792 où avaient combattu les vétérans de l'Ancien Régime. Sous chaque bataille, une courte description reprend le premier paragraphe de son article Wikipédia. Une date connue seulement au mois s'affiche comme telle (« octobre 1796 »).
 
 ### Fiche d'une bataille
 
@@ -20,13 +28,18 @@ Date, guerre, lieu, issue et image de la bataille, sa carte, puis les forces en 
 
 ![Liste des militaires](docs/captures/militaires.png)
 
-Les militaires, avec leur portrait, leurs dates et leur nombre de batailles, filtrables par nom et par catégorie. Les maréchaux d'Empire et les souverains ont leur propre page.
+Les militaires, avec leur portrait, leurs dates et leur nombre de batailles, rangés par ordre alphabétique du nom de famille. Les particules (« de », « d' ») sont ignorées, et les souverains sont rangés par leur prénom (« Alexandre Ier »). Trois filtres se combinent :
+- le nom, avec propositions au fil de la frappe ;
+- la catégorie ;
+- la nationalité, regroupée par pays actuel (le royaume de Bavière et la Bavière comptent pour l'Allemagne).
+
+Les maréchaux d'Empire et les souverains ont chacun leur propre page.
 
 ### Fiche d'un militaire
 
 ![Fiche de Michel Ney](docs/captures/militaire.png)
 
-Naissance, décès (avec son type : au combat, exécuté, maladie… et la phrase qui le justifie), grades, puis le parcours de ses batailles sur une carte numérotée. Plus bas : sa chronologie en frise (grades, fonctions, distinctions, phrases datées de son article), les lieux de sa vie, sa famille, sa descendance et les personnes citées dans son article.
+Naissance, décès (avec son type : au combat, exécuté, maladie… et la phrase qui le justifie), grades, puis le parcours de ses batailles sur une carte numérotée. Plus bas : sa chronologie en frise (grades, fonctions, distinctions, phrases datées de son article ; un grade décerné après la mort porte la mention « à titre posthume »), les lieux de sa vie, sa famille, sa descendance et les personnes citées dans son article.
 
 ### Réseau
 
@@ -38,28 +51,41 @@ Le graphe des liens d'une personne : famille, mariages, liens professionnels (ai
 
 ![Traités](docs/captures/traites.png)
 
-Traités, paix, armistices et conventions, guerre par guerre, avec la carte des lieux de signature, les parties, les signataires et les batailles liées.
+Traités, paix, armistices et conventions, guerre par guerre, avec la carte des lieux de signature, les parties, les signataires et les batailles liées. Chaque traité prend la couleur de sa guerre, la même que sur la page des batailles : sur la carte, dans la légende et dans la pastille de chaque guerre. On voit ainsi d'un coup d'œil quels actes ont clos quelle coalition. Une zone de recherche, avec propositions au fil de la frappe, retrouve un acte par son nom, son lieu ou son type.
 
 ### Statistiques
 
+La page a trois onglets, **Batailles**, **Militaires** et **Distinctions et hommages**, présentés comme des onglets de classeur : l'onglet ouvert est plein, souligné d'un trait qui court sur toute la largeur.
+
 ![Statistiques des batailles](docs/captures/statistiques.png)
 
-Issues des batailles année par année, forces engagées et pertes, France contre adversaires, d'après les infobox Wikipédia (les fourchettes d'estimation sont conservées) : rapport des forces, nature des pertes (tués, blessés, prisonniers), artillerie, théâtres d'opérations par pays actuel. La page fait aussi le bilan des types de décès des militaires. Un filtre restreint toute la page à une guerre.
+L'onglet **Batailles** montre les issues des batailles année par année, les forces engagées et les pertes, France contre adversaires, d'après les infobox Wikipédia (les fourchettes d'estimation sont conservées). On y trouve le rapport des forces, la nature des pertes (tués, blessés, prisonniers), l'artillerie et les théâtres d'opérations par pays actuel. Il fait aussi le bilan des types de décès des militaires. Un filtre restreint toute la page à une guerre.
 
 ![Statistiques des militaires](docs/captures/statistiques-militaires.png)
 
-Le second onglet porte sur les hommes : vitesse d'avancement (officiers d'Ancien Régime contre officiers de la Révolution, maréchaux contre les autres), âge des généraux au combat, les plus capés, vétérans d'avant 1792, bilan des commandants et adversaires les plus fréquents, départements et pays de naissance, généraux tués guerre par guerre, années de décès, dynasties militaires, titres de noblesse et Légion d'honneur.
+L'onglet **Militaires** porte sur les hommes :
+- **carrières** : vitesse d'avancement (officiers d'Ancien Régime contre officiers de la Révolution, maréchaux contre les autres), âge des généraux au combat, les plus capés, vétérans d'avant 1792 ;
+- **commandement** : bilan des commandants et adversaires les plus fréquents ;
+- **origines et morts** : départements et pays de naissance, généraux tués guerre par guerre, années de décès ;
+- **familles et rangs** : dynasties militaires, titres de noblesse et Légion d'honneur.
 
 ![Arc de triomphe : les quatre piliers](docs/captures/statistiques-distinctions.png)
 
-Le troisième onglet, **Distinctions et hommages**, rassemble les décorations (ordres français et étrangers, rang atteint, année
-de nomination), les titres de noblesse et les dignités lus dans Wikidata, l'infobox et le texte des articles, ainsi que les
-660 noms gravés sur l'arc de triomphe de l'Étoile, pilier par pilier et colonne par colonne (noms soulignés : morts au
-combat). Chaque fiche militaire montre ses distinctions et l'emplacement exact de son nom sur l'arc.
+L'onglet **Distinctions et hommages** rassemble les décorations (ordres français et étrangers, rang atteint, année de nomination), les titres de noblesse et les dignités. Ils sont lus dans Wikidata, l'infobox et le texte des articles. L'onglet montre aussi les 660 noms gravés sur l'arc de triomphe de l'Étoile, pilier par pilier et colonne par colonne (noms soulignés : morts au combat). Chaque fiche militaire montre ses distinctions et l'emplacement exact de son nom sur l'arc.
+
+### Contrôle des incohérences (administrateurs)
+
+La page `/controle/`, réservée aux administrateurs et accessible depuis l'encadré « À contrôler » de l'admin, liste les cas suspects des fiches. Elle est recalculée à chaque visite.
+- **Cas signalés** : décès avant la naissance, âge invraisemblable, bataille ou événement hors de la vie de la personne, écart d'âge parent / enfant invraisemblable, pertes supérieures aux forces engagées, traité hors de sa guerre, doublons…
+- **Liens** : chaque cas renvoie à la fiche du site et à sa page dans l'admin.
+- **Contrôles « souvent normaux »** : ils sont signalés comme tels (long siège, mousse de 9 ans…).
+- **Cas vérifiés** : un cas examiné et jugé normal passe dans une liste à part ([`batailles/cas_verifies.py`](batailles/cas_verifies.py)).
+
+La même liste s'obtient en ligne de commande avec `python manage.py verifier_coherence`.
 
 ## Comment la base est construite
 
-Tout est construit automatiquement : aucune donnée n'est saisie à la main. Chaque page ci-dessus est produite à partir d'une base SQLite remplie par les commandes suivantes, qui lisent Wikipédia et Wikidata.
+Tout est construit automatiquement, à quelques corrections près : les erreurs relevées à la main dans Wikipédia ou Wikidata sont décrites dans des fichiers du code (voir « Corrections à la main » plus bas), réappliquées à chaque import. Chaque page ci-dessus est produite à partir d'une base SQLite remplie par les commandes suivantes, qui lisent Wikipédia et Wikidata.
 
 | Ordre | Commande | Ce qu'elle apporte |
 |---|---|---|
@@ -221,6 +247,18 @@ Dans l'application, l'entrée **Réseau** du menu (`/reseau/`) liste les personn
 - Un conjoint sans élément Wikidata est un nœud `nom:<nom>`.
 - Famille : pour tous les militaires après `completer_fiches` (sinon seulement ceux traités avec `--entourage`).
 
+## Corrections à la main
+
+Les imports reconstruisent les fiches à partir des sources : une correction faite seulement dans la base serait perdue. Les erreurs relevées sont donc décrites dans le code et réappliquées à chaque import.
+- [`batailles/corrections_chronologie.py`](batailles/corrections_chronologie.py) : redater, renommer ou retirer un événement de la chronologie d'un militaire, désigné par sa date et son type ou par un extrait de son texte. Par exemple, la nomination de Johann Weber redatée avant sa mort, ou la Villa Médicis retirée de la chronologie d'Horace Vernet (c'est son père qui y fut pensionnaire).
+- [`batailles/corrections_wikidata.py`](batailles/corrections_wikidata.py) : remplacer une valeur fausse de Wikidata, à chaque lecture d'une entité. Par exemple, le père de Pierre Victor de Besenval, que Wikidata confond avec son grand-père.
+- [`batailles/cas_verifies.py`](batailles/cas_verifies.py) : cas signalés par les contrôles de cohérence, examinés et jugés normaux.
+
+Plusieurs règles s'appliquent aussi automatiquement à la construction des chronologies :
+- les grades et fonctions Wikidata datés avant la naissance sont écartés ;
+- un grade décerné après la mort est marqué « à titre posthume » ;
+- les personnages de l'Antiquité cités en comparaison dans un article de bataille ne sont pas reliés à cette bataille.
+
 ## Sources des données
 
 | Donnée | Source |
@@ -253,6 +291,8 @@ Le modèle (Bataille ↔ Participation ↔ Militaire) se traduit en une simple t
 - `batailles/liaison.py` et `management/commands/relier_batailles.py` : participations tirées du texte des articles
 - `batailles/traites.py` et `management/commands/importer_traites.py` : traités des guerres
 - `batailles/fiche.py` et `management/commands/completer_fiches.py` : type de décès, descendance, liens de parenté et professionnels
+- `batailles/coherence.py`, `management/commands/verifier_coherence.py` et la page `/controle/` : contrôles de cohérence des fiches
+- `batailles/noms.py` (tri par nom de famille, recherche sans accents) et `batailles/nationalites.py` (nationalités regroupées par pays actuel)
 - `batailles/views.py` et `templates/` : pages, cartes Leaflet/OpenStreetMap (`static/batailles/carte.js`)
 - `batailles/couleurs.py` et `templatetags/guerres.py` : couleur de chaque guerre (liste, carte, fiche)
 - `management/commands/completer_resumes.py` : courte description des batailles (1er paragraphe Wikipédia)
